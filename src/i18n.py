@@ -1892,6 +1892,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "settings.tos": "用户守则",
         "settings.disclaimer": "免责声明",
         "settings.reset_tutorial": "重置新手教程",
+        "settings.reset_tutorial_done": "新手教程已重置。下次启动时将重新显示。",
 
         # ---- onboarding / tutorial ----
         "onboard.title": "欢迎使用 AC Launcher",
@@ -4178,6 +4179,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "settings.tos": "Terms of Service",
         "settings.disclaimer": "Disclaimer",
         "settings.reset_tutorial": "Reset Tutorial",
+        "settings.reset_tutorial_done": "Tutorial has been reset. It will show again on next launch.",
 
         # ---- onboarding / tutorial ----
         "onboard.title": "Welcome to AC Launcher",

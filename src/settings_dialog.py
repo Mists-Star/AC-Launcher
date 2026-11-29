@@ -2164,7 +2164,7 @@ class SettingsPage(QWidget):
         from .onboarding import reset_onboarding
         reset_onboarding()
         info(self, t("settings.reset_tutorial"),
-            "新手教程已重置。下次启动时将重新显示。")
+            t("settings.reset_tutorial_done"))
 
     def _build_java_group(self) -> QWidget:
         """round-46：Java 设置独立分区（设置页左菜单「Java」）。

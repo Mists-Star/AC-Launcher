@@ -140,6 +140,10 @@ SUITES = [
      "test_round254_effects_lifecycle.py", "script"),
     ("流光绘制性能优化+像素一致（round-255）",
      "test_round255_effects_perf.py", "script"),
+    ("版本库筛选/加载更多/切页残留（round-256）",
+     "test_round256_versions_filter.py", "script"),
+    ("全库审查/卡顿与背景播放（round-257）",
+     "test_round257_audit_perf.py", "script"),
 ]
 SHOTS = "shots_all.py"
 

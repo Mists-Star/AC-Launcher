@@ -395,10 +395,29 @@ class _VideoSurface(QWidget):
         self._img: QImage | None = None
         self._scaled: QPixmap | None = None
         self._scaled_size = QSize(0, 0)
+        # round-257：帧节流。视频后端常以 30~60fps 投递，而每帧都要在
+        # GUI 线程做 frame.toImage() + 全屏 SmoothTransformation 缩放；
+        # 启动器正忙（列表重建/repolish）时这些帧会和 UI 抢同一事件循环。
+        # 壁纸 24fps 肉眼无差，砍掉 20~60% 的缩放开销。
+        self._min_frame_ms = 1000 / 24.0
+        self._frame_clock = QElapsedTimer()
+        self._frame_clock.start()
 
-    def set_frame(self, img: QImage) -> None:
+    def should_skip_frame(self) -> bool:
+        """该帧是否应丢弃（24fps 节流，单调时钟，不受系统时间调整影响）。
+
+        首帧（还没有图）永远放行，避免动态壁纸首屏空白。
+        """
+        if self._img is None:
+            return False
+        return self._frame_clock.elapsed() < self._min_frame_ms
+
+    def set_frame(self, img: QImage, throttle: bool = True) -> None:
         if img is None or img.isNull():
             return
+        if throttle and self.should_skip_frame():
+            return
+        self._frame_clock.restart()
         self._img = img
         self._scaled = None
         self.update()
@@ -956,13 +975,17 @@ class WallpaperWidget(QWidget):
         surface = self._video
         if surface is None or not isinstance(surface, _VideoSurface):
             return
+        # round-257：节流必须放在 toImage() 之前 —— 那才是每帧最贵的
+        # YUV→RGB 全帧转换。放在 set_frame 里只能省缩放，省不了转换。
+        if surface.should_skip_frame():
+            return
         try:
             if not frame.isValid():
                 return
             img = frame.toImage()
         except Exception:  # noqa: BLE001 - a bad frame must not kill the UI
             return
-        surface.set_frame(img)
+        surface.set_frame(img, throttle=False)
 
     # ------------------------------------------------------------ painting
     def resizeEvent(self, e):

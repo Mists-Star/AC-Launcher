@@ -300,21 +300,30 @@ class ModulesPage(QWidget):
         if not confirm(self, t("features.pack_warn_title"),
                        t("features.pack_warn")):
             return
-        try:
-            pack = F.install_from_url(str(url).strip())
-        except Exception as e:  # noqa: BLE001
-            warn(self, t("features.failed"), str(e))
-            return
-        self._after_feature_install(pack)
+        # round-257：URL 安装会同步下载最多 32MB + sha256 + 解压，慢网下
+        # 主线程冻结几十秒。走 Worker，完成后回主线程收尾。
+        from .worker import Worker
+        self._url_worker = Worker(F.install_from_url, str(url).strip())
+        self._url_worker.finished.connect(self._after_feature_install)
+        self._url_worker.error.connect(
+            lambda e: warn(self, t("features.failed"), str(e)))
+        self._url_worker.start()
 
     def _install_feature_remote(self):
         """从远程索引加载可用扩展列表并让用户选择安装。"""
         from PySide6.QtWidgets import QDialog, QVBoxLayout, QListWidget, QListWidgetItem, QDialogButtonBox, QLabel
-        try:
-            idx = F.fetch_feature_index()
-        except Exception as e:  # noqa: BLE001
-            warn(self, t("features.remote_failed"), str(e))
-            return
+        # round-257：远程索引 urlopen(timeout=15) 同步跑会冻结 UI 15 秒；
+        # 与 _load_remote_features 一样走 Worker。
+        from .worker import Worker
+        self._remote_idx_worker = Worker(F.fetch_feature_index)
+        self._remote_idx_worker.finished.connect(self._on_remote_index)
+        self._remote_idx_worker.error.connect(
+            lambda e: warn(self, t("features.remote_failed"), str(e)))
+        self._remote_idx_worker.start()
+
+    def _on_remote_index(self, idx):
+        """远程索引到达（主线程）→ 弹选择对话框。"""
+        from PySide6.QtWidgets import QDialog, QVBoxLayout, QListWidget, QListWidgetItem, QDialogButtonBox, QLabel
         if not idx:
             info(self, t("features.remote_empty"), t("features.remote_none"))
             return
@@ -348,12 +357,13 @@ class ModulesPage(QWidget):
         item: F.RemoteFeatureInfo = sel.data(Qt.UserRole)
         if not confirm(self, t("features.pack_warn_title"), t("features.pack_warn")):
             return
-        try:
-            pack = F.install_from_remote(item.id)
-        except Exception as e:  # noqa: BLE001
-            warn(self, t("features.failed"), str(e))
-            return
-        self._after_feature_install(pack)
+        # 同样异步：远程包下载+解压也可能几十秒。
+        from .worker import Worker
+        self._remote_install_worker = Worker(F.install_from_remote, item.id)
+        self._remote_install_worker.finished.connect(self._after_feature_install)
+        self._remote_install_worker.error.connect(
+            lambda e: warn(self, t("features.failed"), str(e)))
+        self._remote_install_worker.start()
 
     def _load_remote_features(self):
         """异步加载远程可安装扩展（仅显示前 5 个，点击「更多」打开完整列表）。"""
@@ -416,12 +426,13 @@ class ModulesPage(QWidget):
     def _install_remote_item(self, item):
         if not confirm(self, t("features.pack_warn_title"), t("features.pack_warn")):
             return
-        try:
-            pack = F.install_from_remote(item.id)
-        except Exception as e:  # noqa: BLE001
-            warn(self, t("features.failed"), str(e))
-            return
-        self._after_feature_install(pack)
+        # round-257：同 _install_feature_remote，下载不占主线程。
+        from .worker import Worker
+        self._quick_install_worker = Worker(F.install_from_remote, item.id)
+        self._quick_install_worker.finished.connect(self._after_feature_install)
+        self._quick_install_worker.error.connect(
+            lambda e: warn(self, t("features.failed"), str(e)))
+        self._quick_install_worker.start()
 
     def _after_feature_install(self, pack):
         info(self, t("features.ok"),

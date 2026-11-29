@@ -4862,6 +4862,18 @@ class MainWindow(QMainWindow):
         # 原实现挂在「可选模块 page_transition」上，而模块默认不装 → 绝大多数
         # 玩家从没见过这个动画（看着像"根本没加"）。现在只由两件事压制：
         # 低配模式、无障碍的「减少动效」。
+        # round-257：backdrop 自 round-144b 起挂 MainWindow（铺满整窗），
+        # 切页不再触发它的 hideEvent —— round-61 的「离开首页暂停壁纸」语义
+        # 因此失效：在版本库/设置页时视频仍逐帧解码 + 全屏缩放，和主线程
+        # 的列表重建抢事件循环。这里显式按页面恢复该语义。
+        # 只在首页播放；游戏运行由 backdrop._game_paused 守卫，不会误恢复。
+        try:
+            backdrop = getattr(self, "backdrop", None)
+            if backdrop is not None and hasattr(backdrop, "_set_playing"):
+                backdrop._set_playing(self._page_key_of_index(idx) == "home")
+        except Exception:  # noqa: BLE001 - 播放状态最坏只是多放一帧
+            pass
+
         if slim.is_slim(self.cfg) or self.cfg.get("reduce_motion"):
             self.stack.setCurrentIndex(idx)
         else:

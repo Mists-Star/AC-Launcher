@@ -162,7 +162,14 @@ class VersionsPage(QWidget):
         # round-52 自适应：search 用 stretch 弹性伸展而非固定 180 最小宽度，
         # 窄窗口下 header 不溢出（filter 保持固定宽度）。
         self.search.setMinimumWidth(0)
-        self.search.textChanged.connect(self._apply_filter)
+        # round-256：搜索防抖。每次按键都按筛选重建一页 60 张卡，实测
+        # 927 版本下首个字符 ~40ms，连打字会顿；120ms 防抖只在停手后重建。
+        self._version_search_timer = QTimer(self)
+        self._version_search_timer.setSingleShot(True)
+        self._version_search_timer.setInterval(120)
+        self._version_search_timer.timeout.connect(self._apply_filter)
+        self.search.textChanged.connect(
+            lambda *_: self._version_search_timer.start())
 
         self.refresh_btn = ui_kit.make_button(
             t("versions.refresh"), icon_key="refresh",
@@ -245,10 +252,10 @@ class VersionsPage(QWidget):
         _, versions = data
         self._versions = versions
         self.status.setText(t("versions.count", n=len(versions)))
-        # round-141 性能：数据到达才重建卡片（含淡入）；此后 pill/搜索
-        # 过滤只走 _apply_filter 的显隐切换。
+        # round-256：数据到达后按「当前筛选」建第一页卡片。
+        # 旧版先建全局前 60 张再隐藏，远古/愚人节排在分组末尾 → 选中后
+        # 一张都看不到，还提示「加载更多（还有 N 个）」。
         self._rebuild()
-        self._apply_filter()
 
     def _fmt_date(self, rt: str) -> str:
         return rt[:10] if rt else ""
@@ -258,59 +265,122 @@ class VersionsPage(QWidget):
         self._filter_key = key
         self._apply_filter()
 
-    def _rebuild(self):
-        """一次性建好全部分组卡片 + 淡入（仅数据到达时调用）。
+    def _filtered_members(self) -> list[tuple[str, dict]]:
+        """当前 pill + 搜索词下的 (group, version) 列表，保持分组顺序。"""
+        q = self.search.text().strip().lower()
+        key = self._filter_key
+        return [
+            (g, v) for g, v in getattr(self, "_all_members", [])
+            if (key == "all" or g == key) and (not q or q in v["id"].lower())
+        ]
 
-        round-141 性能：旧实现把「建卡」和「过滤」耦在 _apply_filter 里，
-        每次点分类 pill 都整列 tear-down 重建 —— 上百张 LightTrailCard 同时
-        销毁/创建 + 上百个 170ms 淡入动画同跑 + QSS 重新 polish，切换明显
-        卡顿。现在 pill/搜索只翻显隐，重建只发生在数据刷新。
+    def _clear_cards(self) -> None:
+        """把卡片/标题/按钮/ stretch 从布局移除**并真正销毁**。
+
+        ☠ round-256：旧 ``_load_more`` 用 ``while _vbox.count(): takeAt()``
+        掏空布局，却只对 ``_more_btn`` 调 deleteLater —— 其余卡片脱离布局
+        但仍是 content 的子控件，叠在原地；切页回来就成了「重叠」。
+        这里统一走 takeAt + deleteLater 的对称写法。
         """
         while self._vbox.count():
             item = self._vbox.takeAt(0)
             w = item.widget()
             if w is not None:
+                # setParent(None) 立刻脱离 content.children()，deleteLater 只负责
+                # 稍后释放 C++ 对象 —— 只调 deleteLater 的话旧卡片会残留在父控件
+                # 里直到事件循环处理完，切页瞬间仍能看到叠影。
+                try:
+                    w.setParent(None)
+                except RuntimeError:
+                    pass
                 w.deleteLater()
-        self._cards: list[tuple] = []    # (widget, group, id_lower)
-        self._headers: list[tuple] = []  # (widget, group)
-        self._all_members: list[tuple[str, dict]] = []  # (group, version)
+            # spacerItem（stretch）随 takeAt 一起消失，无需额外处理
+        self._cards = []
+        self._headers = []
+        self._more_btn = None
+
+    def _rebuild(self):
+        """数据到达：建全集索引，再按当前筛选渲染第一页。"""
+        self._clear_cards()
+        self._all_members = []
         for g in _GROUP_ORDER:
             for v in self._versions:
                 if _group_of(v) == g:
                     self._all_members.append((g, v))
-        self._more_btn = None
+        self._visible_limit = 60
         self._render_slice()
 
     def _render_slice(self):
-        """只把前 ``_visible_limit`` 条渲染成卡片（增量，见 round-245）。"""
-        installed = {i.game_version for i in self.mgr.list()}
-        limit = self._visible_limit
-        # 先移除旧的「加载更多」按钮，再按新 limit 补齐
+        """渲染当前筛选结果的前 ``_visible_limit`` 条（增量，见 round-245）。
+
+        round-256：**渲染集合 = 筛选后的集合**。旧版按全集前 N 张建卡、
+        筛选只做显隐，于是「远古」这类排在末尾的分组永远一张都渲染不到，
+        却还提示用户点「加载更多」——数量和显示全错。
+        """
+        members = self._filtered_members()
+        # 只摘「加载更多」按钮（它在 vbox 末尾，紧邻 stretch）。
+        # 卡片/标题保留，不碰它们的父子关系。
         if getattr(self, "_more_btn", None) is not None:
             try:
-                self._more_btn.setParent(None)
-                self._more_btn.deleteLater()
-            except RuntimeError:
+                idx = self._vbox.indexOf(self._more_btn)
+                if idx >= 0:
+                    it = self._vbox.takeAt(idx)
+                    old = it.widget()
+                    if old is not None:
+                        old.setParent(None)  # 立刻脱离父控件，避免切页叠影
+                        old.deleteLater()
+            except (RuntimeError, AttributeError):
                 pass
             self._more_btn = None
+        # 摘掉末尾 stretch（每次 _render_slice 都只留一个）
+        while self._vbox.count():
+            last = self._vbox.itemAt(self._vbox.count() - 1)
+            if last.spacerItem() is not None:
+                self._vbox.takeAt(self._vbox.count() - 1)
+            else:
+                break
+
+        installed = {i.game_version for i in self.mgr.list()}
+        limit = self._visible_limit
         have = len(self._cards)
-        need = min(limit, len(self._all_members))
+        need = min(limit, len(members))
         headers = set(g for g, _ in self._headers)
         for idx in range(have, need):
-            g, v = self._all_members[idx]
+            g, v = members[idx]
             if g not in headers:
                 hdr = ui_kit.group_label(t(f"versions.group.{g}"))
-                # 分组标题插在对应位置之前（增量时插到 vbox 尾部即可，
-                # 因为 _all_members 已按分组排序）
                 self._vbox.addWidget(self._fade(hdr))
                 self._headers.append((hdr, g))
                 headers.add(g)
             card = self._fade(self._make_card(v, v["id"] in installed))
             self._vbox.addWidget(card)
             self._cards.append((card, g, v["id"].lower()))
-        if need < len(self._all_members):
+
+        # 上限缩减（筛选切换/搜索）时，销毁多出来的卡片
+        if have > need:
+            for card, _, _ in self._cards[need:]:
+                try:
+                    self._vbox.removeWidget(card)
+                    card.setParent(None)
+                    card.deleteLater()
+                except RuntimeError:
+                    pass
+            del self._cards[need:]
+            keep = {g for g, _ in self._headers if any(
+                c_g == g for _, c_g, _ in self._cards)}
+            for hdr, g in list(self._headers):
+                if g not in keep:
+                    try:
+                        self._vbox.removeWidget(hdr)
+                        hdr.setParent(None)
+                        hdr.deleteLater()
+                    except RuntimeError:
+                        pass
+                    self._headers.remove((hdr, g))
+
+        if need < len(members):
             more = QPushButton(
-                t("versions.load_more", n=len(self._all_members) - need))
+                t("versions.load_more", n=len(members) - need))
             more.setMinimumHeight(34)
             more.clicked.connect(self._load_more)
             self._vbox.addWidget(more)
@@ -319,15 +389,7 @@ class VersionsPage(QWidget):
 
     def _load_more(self):
         self._visible_limit += 60
-        # _render_slice 依赖 have→need 增量，先清掉旧 stretch/按钮
-        while self._vbox.count():
-            item = self._vbox.takeAt(self._vbox.count() - 1)
-            w = item.widget()
-            if w is not None and w is getattr(self, "_more_btn", None):
-                w.setParent(None)
-                w.deleteLater()
-        self._more_btn = None
-        # 卡片和分组标题保留，只补新增部分
+        # 卡片/标题保留，只补新增部分（按钮/stretch 由 _render_slice 摘）
         self._render_slice()
 
     def _on_scroll_more(self, value: int):
@@ -336,24 +398,15 @@ class VersionsPage(QWidget):
             self._load_more()
 
     def _apply_filter(self):
-        """分类 pill / 搜索框过滤 = 纯显隐切换（不再重建，见 _rebuild）。"""
-        q = self.search.text().strip().lower()
-        # 搜索要覆盖全部版本，不只是已渲染的那 60 张：有关键词时把
-        # limit 提到全集上限（命中通常很少，卡片建起来很快）。
-        wanted = len(self._all_members) if q else 60
-        if wanted > self._visible_limit:
-            self._visible_limit = wanted
-            self._render_slice()
-        only_group = self._filter_key
-        counts: dict[str, int] = {}
-        for w, g, vid in getattr(self, "_cards", []):
-            show = (only_group == "all" or g == only_group) and (
-                not q or q in vid)
-            if show:
-                counts[g] = counts.get(g, 0) + 1
-            w.setVisible(show)
-        for w, g in getattr(self, "_headers", []):
-            w.setVisible(counts.get(g, 0) > 0)
+        """切标签 / 输入搜索 → 按新筛选重建第一页（round-256）。
+
+        旧实现只隐藏已渲染卡片：渲染顺序是分组顺序，远古/愚人节排末尾，
+        选中后 0 可见却提示「还有 N 个」，且切页后残留脱离布局的控件。
+        现在筛选变化直接重建一页 60 张（数量可控，不会像全量 900 张那样卡）。
+        """
+        self._visible_limit = 60
+        self._clear_cards()
+        self._render_slice()
 
     @staticmethod
     def _fade(w):

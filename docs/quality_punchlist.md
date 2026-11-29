@@ -1779,3 +1779,56 @@ AC 在「单遍 sha1 + Range 续传 + 来源健康表 + 429 分支」「Java 整
 `patches/*.json` 导入）、P1-13（Java 深扫取消）、P2-3（Qt 翻译写死 zh_CN）、
 P2-14（具名崩溃规则表）。前两项必须有真实 HMCL / Prism 实例样本做端到端，
 别在打包前顺手改。
+
+## 三十三、round-257 后续待办（2026-11-30 凌晨，用户要求「扩大范围 + 清理死代码 + 解耦」）
+
+> 用户原话：「扩大范围，因为不止背景会被卡。c/p，清理死代码并进行解耦等操作。
+> （建议明天来，现在比较晚了）」——按建议不熬夜动大手术，本文件是**明天的施工图**。
+> 本轮已落地见 `CHANGELOG.md` round-257；下列是**未动**项，按风险从低到高排。
+
+### A. 卡顿扩展审查（不止背景）—— 已有深度审查报告，逐项落地
+
+审查覆盖 `src/` 100+ 个 .py，确认「独立 IO + 主线程 UI 回调」是通用模式：后台线程
+只做下载/解码，**结果回主线程重建整页控件**，所以任何区域的重活都会让全局卡顿。
+
+| 级别 | 位置 | 症状 | 建议 |
+|---|---|---|---|
+| P0 | `modules_page.py:294/310/426` | 扩展页 3 处同步网络（32MB 下载+解压 / `urlopen(15s)` / 远程包安装）| ✅ 本轮已改 Worker |
+| P0 | `login_dialog.py:487,613` | 关登录窗主线程 `QThread.wait(6000)` ×2，最坏冻结 12s | 改信号驱动延迟销毁；**需登录流程回归** |
+| P1 | `java_manager_dialog.py:534` / `pages_instances.py:1273` / `scan_dialog.py:595` | 关窗 `wait(1500~2000)` | 同上，统一 `requestInterruption` + finished 后销毁 |
+| P1 | `schematic_dialog.py:50-66,177-187` | 拖滑块百万格循环 + 逐格 `QColor`/`setPixelColor` | `scanLine` 批量写 + 颜色缓存 + 120ms 防抖 |
+| P1 | `mod_list.py:492-532` | 每 jar 解 zip 读元数据、每次勾选全量重建 ModRow | 元数据异步 + diff 更新 |
+| P1 | `settings_dialog.py:2597-2619` | 清缓存主线程 `os.walk` + 逐文件 stat | Worker + progress |
+| P2 | `main_window.py:1417-1431` | 切实例全量 `shiboken6.delete` 卡片再重建 | 按 inst.id diff |
+| P2 | `task_panel.py:175-215` | 600ms timer 全量重建 40 行 | 加 revision 守卫 + diff |
+| P2 | `async_image.py:317-326` | 网络回调主线程 `QPixmap.scaled(Smooth)` | QImage 线程处理 + queued signal |
+| P2 | `theme.py:1487-1521` | `RoundedCard.paintEvent` 每帧新建 path/pen/color | 复用 `effects._cached_color` 思路 |
+
+### B. 死代码清理（必须先做依赖图，别一刀切）
+
+**☠ 教训（round-249）**：见孤儿信号就判死代码会误伤——`ModCard.open_folder/copy_name`
+看似没人接，实际 `mod_list.py` 已重写直连实现；`pages_instances.ModCard` 才是遗留
+死代码（仅老测试实例化）。清理前必须 grep 全仓引用 + 确认功能有替代路径。
+
+候选（待逐个验证，不要批量删）：
+- `pages_instances.py:3282-3370` 整个遗留 `ModCard` 类 + 3 个孤儿 Signal
+- `pages_instances.py:264-266` `_InstanceCard` 的 `analyze/removed/set_current` 孤儿信号
+  （按钮 click 只 emit，无人 connect；真实入口在 `main_window._open_crash_analyzer` 等）
+- `wallpaper.py` 的 `suspend()/resume()` —— round-203 后已降级为历史兼容路径
+- `src/features.py` 中 `_MAX_DOWNLOAD` 之外的旧安装路径（与 modules 新路径并存）
+
+### C. 解耦（按依赖图，分批做）
+
+1. **壁纸渲染独立性**：本轮只做了 24fps 节流 + 切页暂停（治标）。治本需把
+   `frame.toImage()` + 全屏缩放搬进常驻 QThread，主线程只贴 QImage；
+   或上 QtQuick 独立渲染线程（打包体积 + QSS 层级需重验）。**先量再改**。
+2. **Worker 回调与 UI 编排解耦**：统一一个 `run_in_background(fn, on_done, on_error)`
+   帮助函数，避免每页手写 Worker + 持引用 + 信号连接（现散落 20+ 处）。
+3. **`src/pages_browse.py` 1200+ 行**：VersionsPage + StorePage 混在一个文件，
+   按职责拆 `versions_page.py` / `store_page.py`；先补测试再拆，避免 round-222 那种
+   「拆完接线断了」的假通过。
+
+### D. 门禁基线（明天开工前先跑一遍确认干净）
+
+`regress.py` 73 通过 / 34 历史噪音；`smoke_all` 17/17；`_pii_gate` 零残留；
+`compileall` OK。34 个失败与改动前基线逐条一致（历史 pytest/teardown 噪音）。

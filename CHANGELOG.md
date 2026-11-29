@@ -35,6 +35,71 @@
 * 新增 `tests/test_round254_effects_lifecycle.py`（独立脚本式，与 round-202/238 同风格）。
 * `py_compile` 通过；round-202/238/209 回归全绿；全量 pytest 与 smoke 见提交记录。
 
+## round-257（2026-11-29）— 全库历史 bug 类型复审 + 卡顿/背景播放独立性
+
+用户要求「历史所有 bug + 扩大的所有代码范围全查一遍」，并追加「卡顿与响应复查
+（全部区域）+ 背景播放为什么会被启动器获取卡住」。做法：通读 CHANGELOG 全部
+7100 行抽象出 **14 类可复用判据**，AST 扫全库得 500+ 候选，逐条复核区分
+真 bug / 历史噪音 / 设计如此；另派两轮深度审查覆盖 100+ 个 .py 的卡顿路径
+与壁纸线程模型。
+
+### 修掉的（P0/P1）
+* **P0 扩展页三处同步网络**（`modules_page.py`）：URL 安装同步下载 32MB+sha256+
+  解压、远程索引 `urlopen(15s)`、远程包安装——慢网下主线程冻结几十秒。
+  全改走 `Worker`，回调回主线程收尾。
+* **P1 背景播放被启动器卡顿拖住**：根因是壁纸**假独立**——解码/下载在后台，
+  但 `frame.toImage()`（YUV→RGB）+ 全屏 `SmoothTransformation` 缩放 + QPainter
+  全在主线程，和版本列表重建、换肤整窗 repolish 共用一条事件循环。
+  - `_VideoSurface` 加 **24fps 帧节流且放在 `toImage()` 之前**（丢帧优于积压），
+    `QElapsedTimer` 单调计时；首帧必放行避免空白。
+  - 恢复 round-61「离开首页暂停壁纸」语义：backdrop 自 round-144b 挂主窗后
+    切页不再触发 hideEvent，现由 `_switch_stack` 显式按页面 `_set_playing()`。
+* **P1 硬编码中文**：`settings_dialog._reset_tutorial` 的提示文案走 i18n，
+  补 `settings.reset_tutorial_done` 中英键（round-250 同类漏网）。
+
+### 确认「不是 bug、不动」（防止后来人误修）
+* `pages_instances.ModCard` 的 `open_folder/copy_name` 孤儿信号：`mod_list.py`
+  已重写右键菜单直连函数，该类是遗留死代码，仅在老测试实例化（round-249 定论）。
+* `store_detail._rebuild_rows` 的 `takeAt`：`hide()` 后 `insertWidget` 复用行缓存，
+  与 round-256 那种「掏空布局却不删」的泄漏是两回事。
+
+### 待办（P1/P2，本次未动，需用户拍板）
+* `login_dialog._teardown_workers` 等 5 处 GUI 线程 `QThread.wait(1500~6000)`，
+  关窗/取消时最坏冻结 12s —— 需改成信号驱动延迟销毁（涉及登录流程回归风险）。
+* `schematic_dialog` 拖动滑块时百万格循环 + 逐格 `QColor`；`mod_list.reload`
+  每 jar 解 zip + 全量重建；`task_panel` 600ms 全量重建 40 行 —— 均需异步/增量。
+* 壁纸真正独立需把「帧→像素」搬出主线程（常驻 QThread + QImage 双缓冲），
+  或上 QtQuick 独立渲染线程；代价是线程生命周期 + 打包体积，等需求明确再做。
+
+### 🔍 验证
+* 新增 `tests/test_round257_audit_perf.py`（21 项），注册 `regress.py`。
+* 14 类判据静态扫描结果：undefined name 0；i18n 中英对称；网络请求无 timeout
+  误报已逐一排除（全是字典 `.get()`）；孤儿信号 5 个中 4 个确认设计如此。
+
+## round-256（2026-11-29）— 版本库「选远古却叫加载更多」+ 切页重叠
+
+用户实测两处：点「远古」标签页面空却提示「加载更多（还有 807 个）」；
+点加载后切页卡片重叠、数量与「全部」不符。离屏探针逐条复现：
+
+### P0 ①：加载更多掏空布局却不删卡片 → 切页重叠
+* 旧 `_load_more()` 用 `while _vbox.count(): takeAt()` 摘掉**所有** layout item，
+  却只对 `_more_btn` 调 deleteLater —— 其余卡片脱离布局但仍挂在 content 上，
+  切页回来叠在原地（实测 120 卡 → 61 个游离控件）。
+* 修：`_clear_cards()` 统一走 `takeAt → setParent(None) → deleteLater` 对称清理；
+  `_render_slice()` 只摘按钮和末尾 stretch，卡片/标题保留。实测游离控件恒为 0。
+
+### P0 ②：筛选只隐藏已渲染卡片 → 远古分组永远看不到
+* 旧实现按分组顺序（release→snapshot→legacy）建前 60 张，筛选只做显隐。
+  远古排末尾 → 选中时可见 0 张却提示「还有 N 个」，数量按全集而非筛选算。
+* 修：渲染集合 = **筛选后**集合；切标签/搜索重建第一页（60 张，数量可控），
+  按钮剩余数按筛选后计数。实测远古 100 张 → 立即可见 60 张、提示「还有 40 个」。
+* 搜索加 120ms 防抖（927 版本下连打字原本每字符重建 60 卡 ~40ms）。
+
+### 🔍 验证
+* 新增 `tests/test_round256_versions_filter.py`（22 项），注册 `regress.py`。
+* 覆盖：首屏计数、加载增量、远古可见、hide/show 零叠影、12 次切标签零残留、
+  搜索命中与防抖、回到全部恢复。全部 PASS。
+
 ## round-255（2026-11-25）— 流光绘制热路径优化（视觉零变化）
 
 用户追问「优化优化？」——上一轮只是止血，这轮量到真热点再动。微基准：
