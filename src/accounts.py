@@ -195,6 +195,10 @@ class AccountsManager:
             if not refreshed:
                 return False
             refreshed["type"] = "microsoft"
+            # round-259：静默刷新在 Worker 线程跑 ~1s，期间用户可能在设置页
+            # 删掉该账号。旧实现无条件写回 → 已删账号「复活」。写回前复核。
+            if acct["id"] not in self._accounts:
+                return False
             self._accounts[acct["id"]] = refreshed
             self._save()
             return True

@@ -334,6 +334,7 @@ class LoginDialog(QDialog):
         while self._acard_lay.count():
             w = self._acard_lay.takeAt(0).widget()
             if w:
+                w.setParent(None)
                 w.deleteLater()
         acc = accounts_manager().current()
         if not acc:

@@ -1096,7 +1096,12 @@ class StoreDetailPanel(QWidget):
             pass
 
     def _refresh_deps(self, ver: dict | None) -> None:
-        """拉「推荐版本」的前置模组并显示出来（MR + CF + 跨源覆盖）。"""
+        """拉「推荐版本」的前置模组并显示出来（MR + CF + 跨源覆盖）。
+
+        round-258：由 Worker 完成回调（GUI 线程）触发，但旧实现直接在 GUI
+        线程做 1~N+1 次网络查询（含 cf_project_title 逐条查），详情页打开
+        时冻结数秒。改为 Worker 取数，回填走 _on_deps_ready。
+        """
         self.deps_box.setVisible(False)
         self._deps = []
         if not ver:
@@ -1110,26 +1115,37 @@ class StoreDetailPanel(QWidget):
         ld = str(getattr(inst, "loader", "") or "") if inst else ""
         if ld.lower() == "vanilla":
             ld = ""
-        try:
+        from .worker import Worker
+
+        def _fetch():
             if src == "curseforge":
                 from .net_api import cf_version_dependencies
                 fid = (ver.get("files") or [{}])[0].get("id") or ver.get("id")
-                deps = cf_version_dependencies(pid, fid, mc, ld)
-            else:
-                from .net_api import (mod_version_dependencies,
-                                      _override_companions, cf_project_title)
-                vid = str(ver.get("id", "") or "")
-                deps = mod_version_dependencies(pid, vid)
-                # round-220：跨源「必需伴随」（Ultimine Unchained → FTB Ultimine）
-                for c in _override_companions(pid, mc, ld):
-                    if not any(str(d.get("project_id")) == c["project_id"]
-                               for d in deps):
-                        deps.append({"project_id": c["project_id"],
-                                     "title": cf_project_title(c["project_id"]),
-                                     "slug": "", "optional": False})
-        except Exception:  # noqa: BLE001 - 依赖查询失败不挡住页面
-            return
-        if not deps:
+                return cf_version_dependencies(pid, fid, mc, ld)
+            from .net_api import (mod_version_dependencies,
+                                  _override_companions, cf_project_title)
+            vid = str(ver.get("id", "") or "")
+            deps = mod_version_dependencies(pid, vid)
+            # round-220：跨源「必需伴随」（Ultimine Unchained → FTB Ultimine）
+            for c in _override_companions(pid, mc, ld):
+                if not any(str(d.get("project_id")) == c["project_id"]
+                           for d in deps):
+                    deps.append({"project_id": c["project_id"],
+                                 "title": cf_project_title(c["project_id"]),
+                                 "slug": "", "optional": False})
+            return deps
+
+        self._deps_gen = getattr(self, "_deps_gen", 0) + 1
+        gen = self._deps_gen
+        self._deps_worker = Worker(_fetch)
+        self._deps_worker.finished.connect(
+            lambda deps, g=gen: self._on_deps_ready(deps, g))
+        # error 静默：依赖查询失败不挡页面（沿用旧语义）
+        self._deps_worker.start()
+
+    def _on_deps_ready(self, deps: list, gen: int) -> None:
+        """依赖查询回主线程回填；gen 防旧结果串台。"""
+        if gen != getattr(self, "_deps_gen", 0) or not deps:
             return
         self._deps = deps
         names = []

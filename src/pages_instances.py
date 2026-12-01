@@ -710,6 +710,7 @@ class NewInstanceDialog(QDialog):
             item = self._ver_vbox.takeAt(0)
             w = item.widget()
             if w is not None:
+                w.setParent(None)
                 w.deleteLater()
 
         versions = [v for v in self._versions
@@ -1171,6 +1172,11 @@ class NewInstanceDialog(QDialog):
         self.ldver_combo.blockSignals(True)
         self.ldver_combo.clear()
         if key in cache:
+            # round-259：缓存命中也要递增 gen，让在途的旧 (mc,loader) 请求失效。
+            # 旧实现直接 return 不递增 → 选 A+Forge 发起无缓存请求后，在途时切到
+            # 已缓存的 B+Fabric，旧 Forge 结果回来时 g == _ldver_gen 仍通过守卫，
+            # 把 Forge 版本列表填进 Fabric 下拉框。
+            self._ldver_gen = getattr(self, "_ldver_gen", 0) + 1
             self._on_loader_versions(cache[key])  # 内部会填默认项 + 列表
             self._ldver_loaded_for = loader
             self.ldver_combo.blockSignals(False)
@@ -3118,6 +3124,7 @@ class InstancesPage(QWidget):
             item = self._trash_vbox.takeAt(0)
             w = item.widget()
             if w is not None:
+                w.setParent(None)
                 w.deleteLater()
 
         items = self.mgr.list_trash()

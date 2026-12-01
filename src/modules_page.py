@@ -161,6 +161,7 @@ class ModulesPage(QWidget):
             item = lay.takeAt(0)
             w = item.widget()
             if w is not None:
+                w.setParent(None)
                 w.deleteLater()
 
     # ── 0. 功能扩展包（round-167）─────────────────────────────────────────
@@ -291,22 +292,39 @@ class ModulesPage(QWidget):
             return
         self._after_feature_install(pack)
 
+    # round-259：扩展安装防重入。旧实现每次安装都把 self._url_worker /
+    # _remote_install_worker 覆盖成新 Worker，旧 Worker 仍在 _LIVE 里跑完并
+    # 连着 _after_feature_install → 连点两次就双弹窗 + 双导航重建。
+    def _begin_install(self) -> bool:
+        if getattr(self, "_install_busy", False):
+            warn(self, t("features.failed"), t("features.busy"))
+            return False
+        self._install_busy = True
+        return True
+
+    def _install_failed(self, e):
+        self._install_busy = False
+        warn(self, t("features.failed"), str(e))
+
     def _install_feature_url(self):
+        if not self._begin_install():
+            return
         from PySide6.QtWidgets import QInputDialog
         url, ok = QInputDialog.getText(
             self, t("features.url_title"), t("features.url_hint"))
         if not ok or not str(url).strip():
+            self._install_busy = False
             return
         if not confirm(self, t("features.pack_warn_title"),
                        t("features.pack_warn")):
+            self._install_busy = False
             return
         # round-257：URL 安装会同步下载最多 32MB + sha256 + 解压，慢网下
         # 主线程冻结几十秒。走 Worker，完成后回主线程收尾。
         from .worker import Worker
         self._url_worker = Worker(F.install_from_url, str(url).strip())
         self._url_worker.finished.connect(self._after_feature_install)
-        self._url_worker.error.connect(
-            lambda e: warn(self, t("features.failed"), str(e)))
+        self._url_worker.error.connect(self._install_failed)
         self._url_worker.start()
 
     def _install_feature_remote(self):
@@ -357,12 +375,13 @@ class ModulesPage(QWidget):
         item: F.RemoteFeatureInfo = sel.data(Qt.UserRole)
         if not confirm(self, t("features.pack_warn_title"), t("features.pack_warn")):
             return
+        if not self._begin_install():
+            return
         # 同样异步：远程包下载+解压也可能几十秒。
         from .worker import Worker
         self._remote_install_worker = Worker(F.install_from_remote, item.id)
         self._remote_install_worker.finished.connect(self._after_feature_install)
-        self._remote_install_worker.error.connect(
-            lambda e: warn(self, t("features.failed"), str(e)))
+        self._remote_install_worker.error.connect(self._install_failed)
         self._remote_install_worker.start()
 
     def _load_remote_features(self):
@@ -426,15 +445,17 @@ class ModulesPage(QWidget):
     def _install_remote_item(self, item):
         if not confirm(self, t("features.pack_warn_title"), t("features.pack_warn")):
             return
+        if not self._begin_install():
+            return
         # round-257：同 _install_feature_remote，下载不占主线程。
         from .worker import Worker
         self._quick_install_worker = Worker(F.install_from_remote, item.id)
         self._quick_install_worker.finished.connect(self._after_feature_install)
-        self._quick_install_worker.error.connect(
-            lambda e: warn(self, t("features.failed"), str(e)))
+        self._quick_install_worker.error.connect(self._install_failed)
         self._quick_install_worker.start()
 
     def _after_feature_install(self, pack):
+        self._install_busy = False
         info(self, t("features.ok"),
              t("features.installed", name=_lname(pack.name, pack.name_en)))
         self._fill_features()

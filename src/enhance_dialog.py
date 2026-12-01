@@ -184,6 +184,7 @@ class EnhancePanel(PanelCloseMixin, QWidget):
             item = self.body_lay.takeAt(0)
             w = item.widget()
             if w is not None:
+                w.setParent(None)
                 w.deleteLater()
         self._row_widgets.clear()
 

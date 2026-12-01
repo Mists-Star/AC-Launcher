@@ -144,6 +144,10 @@ SUITES = [
      "test_round256_versions_filter.py", "script"),
     ("全库审查/卡顿与背景播放（round-257）",
      "test_round257_audit_perf.py", "script"),
+    ("全库穷举复查/批量 detach 与异步化（round-258）",
+     "test_round258_exhaustive.py", "script"),
+    ("功能交叉组合 bug（round-259）",
+     "test_round259_cross_feature.py", "script"),
 ]
 SHOTS = "shots_all.py"
 

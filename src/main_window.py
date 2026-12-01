@@ -3669,6 +3669,10 @@ class MainWindow(QMainWindow):
         nm = getattr(self, "_tb_name", None)
         if nm is not None:
             nm.setText(brand_custom.custom_title_text(self.cfg))
+            # round-259：accent 是构造期内联 QSS 快照，改强调色后标题栏文字
+            # 一直停在旧色。这里同帧刷新，避免与全局 QSS 变色脱节。
+            nm.setStyleSheet(
+                f"color: {COLORS['accent']}; font-weight: 600; font-size: 15px;")
 
     def _apply_window_icon(self):
         """窗口/任务栏图标：优先用户自定义图，回落内置 logo。"""
@@ -3756,6 +3760,9 @@ class MainWindow(QMainWindow):
         b.setIcon(self._theme_icon(dark))
         b.setIconSize(QSize(16, 16))
         b.setToolTip(t("settings.theme.light") if dark else t("settings.theme.dark"))
+        # round-259：_style_theme_toggle 是内联 QSS（优先级高于全局 QSS），
+        # 旧实现只换 text/icon/tooltip，胶囊底色/文字色永远停在构造时的主题。
+        self._style_theme_toggle(b)
 
     @staticmethod
     def _theme_icon(dark: bool) -> QIcon:
@@ -4540,7 +4547,19 @@ class MainWindow(QMainWindow):
         self.settings_page = SettingsPage()
         self.settings_page._window = self  # live-refresh hook
         self.settings_page.saved.connect(self._on_settings_saved)
-        self.settings_page.close_requested.connect(lambda: self._show_page("home"))
+        # round-259：设置页底部「取消」语义 = 丢弃改动并离开。旧实现直接走
+        # _show_page → _maybe_save_settings 又弹一次三选一，用户若点「保存」
+        # 就成了「点了取消反而保存」。这里显式 discard 后标记跳过询问。
+        def _settings_cancelled():
+            sp = self.settings_page
+            if sp.is_dirty():
+                sp.discard_changes()
+            self._skip_settings_prompt = True
+            try:
+                self._show_page("home")
+            finally:
+                self._skip_settings_prompt = False
+        self.settings_page.close_requested.connect(_settings_cancelled)
         # round-107：设置页内入口按钮 → 跳转到已从侧栏移除的页（音乐/成就/控制台）。
         self.settings_page.open_page.connect(self._show_page)
         return self.settings_page
@@ -4870,7 +4889,11 @@ class MainWindow(QMainWindow):
         try:
             backdrop = getattr(self, "backdrop", None)
             if backdrop is not None and hasattr(backdrop, "_set_playing"):
-                backdrop._set_playing(self._page_key_of_index(idx) == "home")
+                on_home = self._page_key_of_index(idx) == "home"
+                # round-259：把「是否首页」记进壁纸自身，供游戏退出/窗口恢复时
+                # 判定。否则 set_game_running(False) 会无条件把非首页壁纸唤醒。
+                backdrop._page_active = on_home
+                backdrop._set_playing(on_home)
         except Exception:  # noqa: BLE001 - 播放状态最坏只是多放一帧
             pass
 
@@ -4994,6 +5017,8 @@ class MainWindow(QMainWindow):
         away (changes saved or discarded), False if the user cancelled."""
         sp = getattr(self, "settings_page", None)
         if sp is None or not sp.is_dirty():
+            return True
+        if getattr(self, "_skip_settings_prompt", False):
             return True
         choice = sp.ask_save_dialog()
         if choice == "save":

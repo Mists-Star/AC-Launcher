@@ -317,6 +317,7 @@ class SkinDialog(QDialog):
         while self.grid.count():
             w = self.grid.takeAt(0).widget()
             if w:
+                w.setParent(None)
                 w.deleteLater()
         active = self._skins.active_of(self._account_id) if self._account_id else None
         skins = self._skins.list()
@@ -410,6 +411,7 @@ class SkinDialog(QDialog):
         while self.cape_grid.count():
             w = self.cape_grid.takeAt(0).widget()
             if w:
+                w.setParent(None)
                 w.deleteLater()
         active = (self._skins.active_cape_of(self._account_id)
                   if self._account_id else None)

@@ -573,6 +573,7 @@ class SettingsPage(QWidget):
                 item = self._root_layout.takeAt(0)
                 w = item.widget()
                 if w is not None:
+                    w.setParent(None)
                     w.deleteLater()
                 elif item.layout() is not None:
                     self._clear_layout(item.layout())
@@ -2338,6 +2339,7 @@ class SettingsPage(QWidget):
             item = qlay.takeAt(0)
             w = item.widget()
             if w:
+                w.setParent(None)
                 w.deleteLater()
         if not entries:
             empty = QLabel(t("settings.java_quick_empty"))
@@ -2798,6 +2800,7 @@ class SettingsPage(QWidget):
             item = layout.takeAt(0)
             w = item.widget()
             if w is not None:
+                w.setParent(None)
                 w.deleteLater()
             else:
                 SettingsPage._clear_layout(item.layout())
@@ -3119,9 +3122,17 @@ class SettingsPage(QWidget):
         self.cfg = disk
         try:
             win = self._window
-            if win is not None and hasattr(win, "home"):
-                win.home._apply_wallpaper(disk,
-                                          version_id=win._current_version_id())
+            if win is not None:
+                # round-259：置顶/透明度是 live 即时生效的（_on_topmost_toggle /
+                # _on_opacity_changed），旧 discard 只还原主题类，导致点「不保存」
+                # 后窗口仍置顶/半透明，与磁盘配置永久分化到下次重启。
+                if hasattr(win, "apply_topmost"):
+                    win.apply_topmost(bool(disk.get("topmost", False)))
+                from .effects import set_window_opacity
+                set_window_opacity(win, float(disk.get("window_opacity", 1.0)))
+                if hasattr(win, "home"):
+                    win.home._apply_wallpaper(disk,
+                                              version_id=win._current_version_id())
         except Exception:
             pass
 

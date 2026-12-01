@@ -1832,3 +1832,106 @@ P2-14（具名崩溃规则表）。前两项必须有真实 HMCL / Prism 实例�
 
 `regress.py` 73 通过 / 34 历史噪音；`smoke_all` 17/17；`_pii_gate` 零残留；
 `compileall` OK。34 个失败与改动前基线逐条一致（历史 pytest/teardown 噪音）。
+
+## 三十四、round-258：按用户要求「查全部类似地方」穷举复查（2026-12-01）
+
+> 上两轮各修一处生命周期/口径 bug（round-254 强引用 set、round-256 takeAt
+> 掏空布局 + 筛选计数口径）。用户要求「查全部类似地方」——本轮把对应模式
+> 在 `src/` 全部 123 个 .py 穷举，逐条判定，修掉同型未修项。
+
+### 已修（本轮）
+
+| 级别 | 位置 | 问题 | 修法 |
+|---|---|---|---|
+☠ **本轮自我纠错**：批量给 18 处 takeAt 循环加 `setParent(None)` 后，
+`test_round218` 挂了 3 项（卡片标题未省略）。用 stash 二分定位到
+`pages_browse.StorePage._on_loaded` 的商店 reset 路径——给卡片 setParent(None)
+会让 ElidedLabel 在同步构建期拿到错误宽度。**已回退这一处**（17 处保留），
+两种 widget 的布局敏感度不同，不能一刀切。
+
+| 级别 | 位置 | 问题 | 修法 |
+|---|---|---|---|
+| P1 | 13 文件共 17 处 takeAt 循环 | `takeAt` 后只 `deleteLater` 未 `setParent(None)`：探针实测 5 旧卡仍挂 content 下，加新卡后变 10 个 → 叠影（round-256 同形态） | 统一在 deleteLater 前插 `setParent(None)` |
+| P1 | `pages_browse.py:1062` | 商店「找到 N 个结果」按未过滤的 `_store_results` 算，`hide_installed` 后虚高（round-256 计数口径同构） | 改 `n_total = len(self._mods)`（已过滤可见集） |
+| P1 | `store_detail.py:1098+` | `_refresh_deps` 由 Worker 完成回调触发，但内部同步跑 1~N+1 次网络查询（含 cf_project_title 逐条）→ 详情页打开冻结数秒 | 网络查询抽进 `Worker(_fetch)`，`_on_deps_ready` 回填 + `_deps_gen` 防串台 |
+| P1 | `java_manager_dialog.py:326+` | 打开面板同步 `available_majors()`（requests 10s + os.walk JDK 目录）| 静态表先上屏，`Worker(available_majors)` 异步补齐下拉，保留当前选择 |
+
+### 确认安全 / 不动（防后来人误修）
+
+- **COLORS from-import（37 处）**：`theme.py` 全程 `COLORS.update()` 原地改，无重赋值 → 引用同一 dict，安全。
+- **effects 三个开关**：全库均为 setter 内 global 赋值或 `effects.X` 模块属性读，无跨模块值快照（round-248 已彻底修）。
+- **构造期开关门禁**：AST 扫 `__init__/showEvent` 中按全局开关决定是否挂载 = 0 处（round-254 已覆盖全库）。
+- **硬编码中文 UI**：0 处（13 处命中全是 `t(key, default="中文")` 回退）。
+- **孤儿信号**：`pages_instances.ModCard` 的 3 个信号是遗留死代码，`mod_list.py` 已重写直连（round-249 定论）。
+- **store_detail 行缓存**：`takeAt + hide + insertWidget` 是刻意复用，缓存上限 300 且只删不可见行，不要改成全量销毁。
+- **effects WeakSet + destroyed + _prune_dead** 三层兜底保留。
+
+### 仍未动（P1/P2，需专门回归，见第三十三节）
+
+- 主题快照：约 40 处构造函数内联 `setStyleSheet(f"...{COLORS[...]}")`，
+  `retheme()` 不重建控件 → 切主题后颜色不刷新。数量大、需逐页截图验收，单独做。
+- `login_dialog` 关闭两 Worker 各 wait(6s)（最坏 12s）、`downloader/panorama`
+  退出按 N 串行等待、`core/easytier` 关闭联机等 5s。
+- `task_panel` 600ms 全量重建 22 行无 revision 守卫；`schematic_dialog` 百万格
+  逐格 QColor（P0）；`settings_dialog` 清缓存同步 os.walk。
+- `pages_browse` 搜索防抖后 60 卡重建无 revision 守卫。
+
+### 验证
+
+`tests/test_round258_exhaustive.py` **13/13 PASS**（含 20 个 takeAt 块全 detach、
+两处异步化、以及「确认不动」项的防误修断言）；round-256 22/22、round-257 21/21
+回归全过。
+
+## 三十五、round-259：功能交叉组合审查（2026-12-01 晚）
+
+> 用户问「解耦？或者说看看功能间混合使用会出现的 bug」——本轮不再做单点扫描，
+> 而是**三个功能两两交叉**找状态冲突。三路 Explore 覆盖 `src/` 全部 123 个 .py，
+> 合计 **22 个高置信真 bug**（能写复现步骤），本轮修低风险 9 处，其余按风险分级留档。
+
+### 已修（9 处，低风险高置信）
+
+| 交叉组合 | 位置 | 症状 | 修法 |
+|---|---|---|---|
+| 壁纸×游戏退出×切页 | `wallpaper.py:502` `_set_playing` + `main_window.py:4870` | 首页启动游戏→切设置页→游戏退出，`set_game_running(False)` 无条件 `_set_playing(True)` 把设置页壁纸唤醒逐帧解码 | 新增 `_page_active`，切页同步，`_set_playing` 同时守 game+page |
+| 主题包×明暗切换 | `theme.py:271` `set_theme_mode` | 包配色在按明暗切换后全丢（只重置基础表+自定义 accent） | 重套当前包 `_pack_overrides(colors)`，不调 `apply_theme_pack` 防递归 |
+| 包 mode×全局 mode | `theme.py:541` `apply_theme_pack` | 深色包配浅色标记 → 标题栏按钮深灰 glyph 在深底上不可见、遮罩极性反 | 包 mode 回写 `_theme_mode` |
+| 主题胶囊×retheme | `main_window.py:3745` `_refresh_theme_toggle` | 内联 QSS 优先级高，只换 text/icon 不重贴样式，胶囊永远构造时配色 | 调 `_style_theme_toggle(b)` |
+| 强调色×标题栏名 | `main_window.py:3664` `_refresh_titlebar_brand` | 玩家名颜色是构造期 accent 快照 | 同帧刷新内联色 |
+| 设置×取消×切页 | `main_window.py:4541` + `settings_dialog.py:3109` | 点「取消」反而触发 `_maybe_save_settings` 三选一；选保存=取消变成了保存 | 取消显式 discard + `_skip_settings_prompt` 守卫 |
+| 设置×live 预览回滚 | `settings_dialog.py:3109` `discard_changes` | 置顶/透明度是即时生效，「不保存」后不还原，界面与磁盘分化到重启 | discard 补 `apply_topmost` + `set_window_opacity` |
+| 账号×静默刷新×删除 | `accounts.py:180` | 刷新 Worker 跑 ~1s 期间删账号 → 完成写回让账号「复活」 | 写回前复核 `acct["id"] in self._accounts` |
+| 扩展×重复安装 | `modules_page.py:295/445/448` | 连点两次安装覆盖 Worker 引用，旧 Worker 仍回调 → 双弹窗+双导航重建 | `_install_busy` 守卫 + `features.busy` i18n |
+
+### 仍未修（13 处，按风险从低到高）
+
+**低风险（下次可做）**
+- `lobby_dialog.py` 已修玩家名动态取，但同窗 `leave_lobby` 的 member 列表刷新仍靠关闭时信号。
+- `store_detail.py:824` `_fetch_page` 无 gen 守卫：切「只看兼容」时旧版本请求迟到覆盖新口径 → 加 `_versions_gen`。
+- `pages_browse.py:1440` 并发下载共享 `_dl_meta`/`_dl_manifest`：先下 A 后下 B，A 完成时把来源记到 B 的实例 → per-worker 快照。
+- `downloader.py:121` `shutdown()` 只取消排队任务，在途 `download_file` 不在队列 → 关窗仍下完落盘。
+
+**中风险（需专门回归）**
+- `main_window.py:222/253` 首页实例卡内联色在 retheme 时不刷新（边框/星标/播放按钮）；
+  改这个要写逐卡刷新方法——round-258 刚因商店卡同步构建期几何敏感吃过亏，不能一刀切。
+- `pages_instances.py:2394` 删除下载中的实例：只拦 `_game_procs` 不拦 `_dl_workers` → 幽灵任务/状态栏残留。
+- `accounts.py:173` 删账号不清 `skins.json` 的 `active[acc_id]`；同 UUID 重登继承旧皮肤。
+- `skin_dialog.py:597` 内部删除/设当前不调 `_notify_parent()`（当前模态 .exec() 掩盖，改非模态即暴露）。
+- `crash_dialog.py` 自动修复下载不传 `manifest_out` → 来源标记丢失，且修复中用户在 Mods 页删同一 jar 会互相覆盖。
+
+**高风险（动事务/进程生命周期，单独排期）**
+- `core/easytier.py:241` + `main.py:594`：退出链路（closeEvent/托盘/os._exit）全不调 `stop_node()` →
+  `easytier-core.exe` 僵尸 + 虚拟 IP 占用，下次启动同网段双节点。
+- `instances.py:1305` 回收站只备份元数据却 `rmtree` 真删目录，恢复只写元数据 → 幽灵实例（语义欺骗）。
+- `pages_instances.py:3624` `.mrpack` 安装中途关窗无 `closeEvent` 清理 → 半成品目录 + 幽灵任务。
+- `pages_instances.py:2927` CF/zip 导入失败 `_err` 不像 mrpack 那样 `mgr.remove()` → 空实例残留。
+- `settings_dialog.py:2751` 切语言时 `save_config(self.cfg)` 先落盘旧快照，随后 `_rebuild()` 二次 `load_config()` →
+  未保存的草稿被静默丢弃两次。
+
+### 确认安全 / 不动（防误修）
+- effects 四开关统一收敛、feedback round-248 修复、壁纸遮罩 paint 期实时读、skin active 按 account_id 隔离、
+  共享池四重门禁 + 联接摘除、备份两阶段事务、实例选中按 id 非索引、扫描串行 + 显式断连、
+  资源中心 gen+request_key 联合守卫、任务面板 QTimer 轮询 hideEvent 停表、登录 `_closed` 守卫。
+
+### 验证
+`tests/test_round259_cross_feature.py` **25/25 PASS**；注册 regress.py。全量 regress 74 通过 / 34 历史噪音
+（与基线逐条一致，含 3 条既有 `KeyError: text_on_accent`）；compileall OK。

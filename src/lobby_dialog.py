@@ -151,7 +151,21 @@ class LobbyDialog(QDialog):
         except Exception:
             pass
 
-        # frameless shell
+        # round-259：构造期快照的玩家名在「开着联机窗切账号」后会残留旧身份。
+        # _player_name 保留为 fallback，实际动作一律走 _current_player_name()。
+
+    def _current_player_name(self) -> str:
+        """每次发起动作时现取当前账号名（联机窗可非模态长期开着）。"""
+        try:
+            from .accounts import manager as accounts_manager
+            acc = accounts_manager().current()
+            if acc and acc.get("name"):
+                return str(acc["name"])
+        except Exception:  # noqa: BLE001 - 无账号/读失败退回构造期快照
+            pass
+        return getattr(self, "_player_name", "Player")
+
+    # frameless shell
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
@@ -286,7 +300,7 @@ class LobbyDialog(QDialog):
         code = self.code_input.text().strip()
         if not code:
             return
-        lob = join_lobby(code, self._player_name)
+        lob = join_lobby(code, self._current_player_name())
         if lob:
             self._current_lobby = lob
             self._show_lobby(lob)
@@ -298,12 +312,12 @@ class LobbyDialog(QDialog):
             warn(self, t("lobby.title"), t("lobby.not_found"))
 
     def _do_create(self):
-        name = f"{self._player_name} 的大厅"
+        name = f"{self._current_player_name()} 的大厅"
         inst_id = ""
         if self.inst_combo.count() > 0:
             idx = self.inst_combo.currentIndex()
             inst_id = self.inst_combo.itemData(idx) or ""
-        lob = create_lobby(name, inst_id, self._player_name)
+        lob = create_lobby(name, inst_id, self._current_player_name())
         self._current_lobby = lob
         self._show_lobby(lob)
         self._status(t("lobby.created"))
@@ -332,7 +346,7 @@ class LobbyDialog(QDialog):
             return
         self._et_worker = Worker(
             easytier.start_node, net_name, secret,
-            hostname=self._player_name,
+            hostname=self._current_player_name(),
         )
         self._et_worker.finished.connect(self._on_et_started)
         self._et_worker.error.connect(
@@ -433,7 +447,7 @@ class LobbyDialog(QDialog):
                 continue
             name = m.get("name", "?")
             item = QListWidgetItem(f"{name}")
-            if name == self._player_name:
+            if name == self._current_player_name():
                 item.setText(t("lobby.member_you", name=name))
             elif name == lob.host:
                 item.setText(t("lobby.member_host", name=name))
@@ -448,7 +462,7 @@ class LobbyDialog(QDialog):
 
     def _do_leave(self):
         if self._current_lobby:
-            leave_lobby(self._current_lobby.id, self._player_name)
+            leave_lobby(self._current_lobby.id, self._current_player_name())
             easytier.stop_node()
             self._current_lobby = None
             self.lobby_panel.setVisible(False)

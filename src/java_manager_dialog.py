@@ -324,17 +324,42 @@ class JavaManagerPanel(PanelCloseMixin, QWidget):
 
     # ---------- version combo ----------
     def _populate_majors(self):
+        """版本下拉：静态表先上屏，available_majors（含网络+os.walk）走 Worker。
+
+        round-258：旧实现在面板构造时同步跑 available_majors() —— 内含
+        requests.get(timeout=10) + os.walk 本机 JDK 目录，打开 Java 管理页
+        直接冻结最长 10s。先给静态表保证下拉可用，网络结果到达再补齐。
+        """
         self.major_combo.blockSignals(True)
         self.major_combo.clear()
-        try:
-            majors = java_install.available_majors()
-        except Exception:  # noqa: BLE001 - 极端异常也要带上本机已装的 major
-            majors = sorted({m for m, _ in java_install.JAVA_CHOICES}
-                            | set(java_install.installed_majors()))
-        for m in majors:
+        for m in sorted({m for m, _ in java_install.JAVA_CHOICES}):
             self.major_combo.addItem(f"Java {m}", m)
         self.major_combo.addItem(t("javamgr.custom_major"), -1)
         self.major_combo.blockSignals(False)
+        from .worker import Worker
+        self._majors_worker = Worker(java_install.available_majors)
+        self._majors_worker.finished.connect(self._on_majors_ready)
+        # error 静默：离线时静态表已在下拉里
+        self._majors_worker.start()
+
+    def _on_majors_ready(self, majors: list):
+        """网络 major 到达 → 增量补齐下拉（保留当前选择）。"""
+        if not majors:
+            return
+        cur = self.major_combo.currentData()
+        known = {self.major_combo.itemData(i)
+                 for i in range(self.major_combo.count())}
+        added = False
+        for m in sorted(set(majors) - known):
+            if not isinstance(m, int):
+                continue
+            self.major_combo.addItem(f"Java {m}", m)
+            added = True
+        if added and cur is not None:
+            for i in range(self.major_combo.count()):
+                if self.major_combo.itemData(i) == cur:
+                    self.major_combo.setCurrentIndex(i)
+                    break
 
     def _on_major_picked(self, idx: int):
         is_custom = self.major_combo.itemData(idx) == -1
@@ -380,6 +405,7 @@ class JavaManagerPanel(PanelCloseMixin, QWidget):
             item = self.rows_lay.takeAt(0)
             w = item.widget()
             if w:
+                w.setParent(None)
                 w.deleteLater()
         self._rows = []
         if not javas:

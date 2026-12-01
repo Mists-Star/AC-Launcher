@@ -275,6 +275,7 @@ class OnboardingDialog(QDialog):
             item = self._step_container_layout.takeAt(0)
             w = item.widget()
             if w is not None:
+                w.setParent(None)
                 w.deleteLater()
         self.step_widget = QWidget()
         self.step_widget.setStyleSheet("background: transparent;")

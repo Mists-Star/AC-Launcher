@@ -500,6 +500,10 @@ class WallpaperWidget(QWidget):
         # round-203：游戏运行只暂停动画（画面保留最后一帧），不再把壁纸/全景
         # 整个关掉 —— suspend() 会让主窗背景变成纯色，故不采用。
         self._game_paused = False
+        # round-259：「游戏运行」与「当前是否首页」是两个独立 flag。旧实现里
+        # 游戏退出 / 窗口从托盘恢复都无条件 _set_playing(True)，于是设置页、
+        # 实例页的背景也偷偷逐帧解码。切页时由 MainWindow 同步这个 flag。
+        self._page_active = True
         # round-243：上一次 apply 的输入签名（见 apply() 的幂等短路）。
         # ☠ suspend() 会把贴图/全景全部丢弃，必须同时清掉签名，否则游戏退出
         # 后 resume()+apply() 会命中短路，壁纸再也回不来。
@@ -1128,7 +1132,10 @@ class WallpaperWidget(QWidget):
         round-203：游戏运行期间（``_game_paused``）即使窗口重新可见也不恢复
         播放，避免「启动游戏 → 切回启动器」时动画又偷偷跑起来。
         """
-        if on and self._game_paused:
+        # round-259：恢复播放要同时满足「不在游戏」「当前在首页」。
+        # 旧实现只守 _game_paused，游戏退出/窗口恢复会把非首页的壁纸也唤醒
+        # （_switch_stack 已暂停，随后 set_game_running(False) 又覆盖成播放）。
+        if on and (self._game_paused or not self._page_active):
             return
         m = self._movie
         if m is not None:

@@ -282,6 +282,7 @@ class CrashAnalyzerPanel(PanelCloseMixin, QWidget):
             item = self._vbox.takeAt(0)
             w = item.widget()
             if w is not None:
+                w.setParent(None)
                 w.deleteLater()
         if not findings:
             # round-124：空态只在正文说一次，头部状态行不再复述同一句话；

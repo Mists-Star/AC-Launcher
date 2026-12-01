@@ -76,6 +76,59 @@
 * 14 类判据静态扫描结果：undefined name 0；i18n 中英对称；网络请求无 timeout
   误报已逐一排除（全是字典 `.get()`）；孤儿信号 5 个中 4 个确认设计如此。
 
+## round-259（2026-12-01 晚）— 功能交叉组合 bug 审查
+
+用户问「解耦？或者说看看功能间混合使用会出现的 bug」——从单点扫描转向
+**三个功能两两交叉**。三路 Explore 覆盖 src/ 全部 123 个 .py，合计 22 个
+高置信真 bug（可写复现步骤），本轮修低风险 9 处，其余 13 处分级写入
+`docs/quality_punchlist.md` 第三十五节。
+
+### 已修（9 处）
+* **壁纸×游戏退出×切页**：首页启动游戏→切设置页→游戏退出，壁纸在非首页
+  被无条件唤醒逐帧解码。新增 `_page_active`，`_set_playing` 同时守 game+page。
+* **主题包×明暗切换**：包配色在切明暗后全丢 → `set_theme_mode` 重套当前包 override。
+* **包 mode×全局 mode**：深色包配浅色标记 → 标题栏 glyph 不可见、遮罩极性反 → 回写 mode。
+* **主题胶囊×retheme**：内联 QSS 不重贴 → `_refresh_theme_toggle` 调 `_style_theme_toggle`。
+* **强调色×标题栏名**：玩家名颜色构造期快照 → `_refresh_titlebar_brand` 同帧刷新。
+* **设置×取消×切页**：点「取消」反而触发保存三选一 → 显式 discard + 跳询问守卫。
+* **设置×live 预览**：置顶/透明度点「不保存」不回滚 → discard 补回滚。
+* **账号×静默刷新×删除**：刷新 Worker 期间删账号会「复活」→ 写回前复核。
+* **扩展×重复安装**：连点双弹窗+双导航重建 → `_install_busy` 守卫 + i18n。
+
+### 验证
+`tests/test_round259_cross_feature.py` 25/25 PASS；regress 74 通过 / 34 历史噪音
+（与基线逐条一致）；compileall OK。
+
+## round-258（2026-12-01）— 按用户要求「查全部类似地方」穷举复查
+
+上两轮各修一处生命周期/口径 bug，用户要求把同类模式全库穷举。扫 `src/` 全部
+123 个 .py，三类判据逐条判定（真 bug / 设计如此 / 已有防护）：
+
+### 已修
+* **17 处 takeAt→deleteLater 缺 setParent(None)**（13 文件）：探针实测 5 旧卡仍挂
+  content 下、加新卡后变 10 个 → 叠影（round-256 同形态）。统一补 detach。
+  ☠ 自我纠错：批量改 18 处后 `test_round218` 挂 3 项，stash 二分定位到商店
+  reset 路径的 ElidedLabel 对同步构建期几何敏感 —— 已回退那一处，保留 17 处。
+* **商店计数口径**：`store.results` 的 N 按未过滤 `_store_results` 算，`hide_installed`
+  后虚高（round-256 计数同构）→ 改 `len(self._mods)`。
+* **store_detail 依赖查询**：Worker 完成回调里同步跑 1~N+1 次网络查询 → 抽进
+  `Worker(_fetch)`，`_on_deps_ready` 回填 + `_deps_gen` 防串台。
+* **java_manager 版本下拉**：打开面板同步 `requests(10s)` + `os.walk` → 静态表
+  先上屏，`Worker(available_majors)` 异步补齐，保留当前选择。
+
+### 确认安全 / 不动（写进 punchlist 防误修）
+COLORS from-import（dict 原地 update，37 处全安全）、effects 三开关（round-248
+已彻底修）、构造期开关门禁（AST 扫 0 处）、硬编码中文 UI（0 处）、ModCard 遗留
+孤儿信号（mod_list 已重写）、store_detail 行缓存复用、effects WeakSet 三层兜底。
+
+### 仍未动（P1/P2，见 punchlist 第 33/34 节）
+主题快照约 40 处内联 COLORS 色值切主题不刷新；QThread.wait 关闭冻结（最坏 12s）；
+schematic 百万格逐格 QColor；task_panel 600ms 全量重建；清缓存 os.walk 等。
+
+### 🔍 验证
+`tests/test_round258_exhaustive.py` 13/13 PASS；round-218 24/24、round-256 22/22、
+round-257 21/21 全过；regress 74 通过 / 34 历史噪音；smoke 17/17；PII 零残留；编译 OK。
+
 ## round-256（2026-11-29）— 版本库「选远古却叫加载更多」+ 切页重叠
 
 用户实测两处：点「远古」标签页面空却提示「加载更多（还有 807 个）」；

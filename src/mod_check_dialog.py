@@ -140,6 +140,7 @@ class HealthPanel(PanelCloseMixin, QWidget):
             item = self._list.takeAt(0)
             w = item.widget()
             if w is not None:
+                w.setParent(None)
                 w.deleteLater()
 
     def _render(self, result: dict) -> None:

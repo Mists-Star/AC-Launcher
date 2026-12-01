@@ -196,6 +196,7 @@ class TaskListPanel(QWidget):
             item = self._rows.takeAt(0)
             w = item.widget()
             if w is not None:
+                w.setParent(None)
                 w.deleteLater()
         if not running and not recent:
             empty = QLabel(t("tasks.empty"))

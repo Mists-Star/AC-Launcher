@@ -73,6 +73,7 @@ def _clear_skeleton(layout) -> None:
         w = layout.itemAt(i).widget()
         if w is not None and w.property("skeleton"):
             layout.takeAt(i)
+            w.setParent(None)
             w.deleteLater()
 
 
@@ -1057,7 +1058,11 @@ class StorePage(QWidget):
             _zh = has_cjk(self._query)
         except Exception:  # noqa: BLE001
             _zh = False
-        n_total = len(self._store_results) if self._store_results else len(self._mods)
+        # round-258：「找到 N 个结果」应反映**当前实际显示的条数**。
+        # 旧版取 len(_store_results)（服务端原始全集），打开「隐藏已装」后
+        # 客户端过滤掉了若干条，文案却仍报未过滤数 —— 与 round-256 版本库
+        # 「剩余数按全集算」同构。_mods 已经是过滤后的可见集合。
+        n_total = len(self._mods)
         if partial:
             self.status.setText(t("store.partial_loading", n=len(self._mods)))
         elif empty_hint == "cf_no_key":

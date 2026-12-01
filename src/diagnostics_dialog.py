@@ -202,6 +202,7 @@ class DiagnosticsDialog(QDialog):
             item = self.list_lay.takeAt(0)
             w = item.widget()
             if w is not None:
+                w.setParent(None)
                 w.deleteLater()
 
     # ---- support bundle ----

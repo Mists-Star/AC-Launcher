@@ -281,6 +281,14 @@ def set_theme_mode(mode: str) -> None:
     # config 无 accent_color（旧版/被清）会缺失 → QSS 出现字面 $text_on_accent
     if "text_on_accent" not in COLORS:
         COLORS["text_on_accent"] = "#FFFFFF"
+    # round-259：主题包 × 明暗切换交叉 bug。旧实现只重置基础表 + 自定义 accent，
+    # 把当前包的 token override 全丢了 —— 玩家选了「控制中枢」包后点明暗切换，
+    # 青色 accent 与深色 token 一起消失。这里在基础表上重新套用当前包的 colors，
+    # 不调 apply_theme_pack（那会重置 _theme_mode 造成递归）。
+    if _theme_pack_id:
+        pack = find_theme_pack(_theme_pack_id)
+        if pack:
+            COLORS.update(_pack_overrides(pack, "colors"))
     _notify_theme_change()
 
 
@@ -533,8 +541,13 @@ def export_theme_pack(pack: dict, dest_path: str) -> None:
 def apply_theme_pack(pack: dict | None) -> None:
     """Apply a theme pack's token overrides on top of the base light/dark
     table. Passing None clears the pack override (back to built-in theme)."""
-    global _theme_pack_id, _QSS_CACHE
+    global _theme_pack_id, _theme_mode, _QSS_CACHE
     _theme_pack_id = pack.get("id", "") if pack else ""
+    # round-259：包自带 mode 时同步全局模式。旧实现只用它选基础表却不回写
+    # _theme_mode → 深色包配浅色模式标记，标题栏按钮 glyph 取到深色模式的
+    # 深灰 #374151，在深色底上几乎不可见；壁纸遮罩极性也反了。
+    if pack and pack.get("mode") in ("dark", "light"):
+        _theme_mode = pack["mode"]
     # 换了主题包（或同一包内容被重新导入）→ 彩章开关要重新解析。
     _VIVID_CACHE.clear()
     # Reset to base table, then merge pack overrides.
