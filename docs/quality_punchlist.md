@@ -1935,3 +1935,55 @@ P2-14（具名崩溃规则表）。前两项必须有真实 HMCL / Prism 实例�
 ### 验证
 `tests/test_round259_cross_feature.py` **25/25 PASS**；注册 regress.py。全量 regress 74 通过 / 34 历史噪音
 （与基线逐条一致，含 3 条既有 `KeyError: text_on_accent`）；compileall OK。
+
+## 三十六、下次施工图（2026-12-02 起，round-260 预排）
+
+> 上一节列了 13 处未修交叉 bug。本节把它们排成**可照着做的施工顺序**：每批带
+> ① 具体改法 ② 验收判据（能写成断言的） ③ 风险护栏。开工前先跑一遍门禁确认
+> 基线干净（`venv/Scripts/python.exe regress.py` → 74 通过/34 历史噪音；
+> `tests/smoke_all.py`；`_pii_gate.py`；`compileall`）。每批做完单独跑相关回归，
+> 不要攒到最后一起验——round-258 批量改 18 处才被 test_round218 抓住误伤。
+
+### 批次 1：竞态四连（低风险，纯加 guard，预计最稳）
+
+| # | 文件:行号 | 改法 | 验收判据（写进新测试） |
+|---|---|---|---|
+| 1 | `src/store_detail.py:824` `_fetch_page`、`:1083` `_on_compat_toggle` | 效仿 `_deps_gen`：加 `_versions_gen`，每次发版本请求 +1；`_on_ok` 里 `g != _versions_gen` 直接丢；append 分支也要带 gen | 慢网 mock：请求 A 在途 → 切兼容发 B → A 迟到 → 断言列表只含 B 的数据、无重复行 |
+| 2 | `src/pages_browse.py:1390` `_download` / `:1473` `_on_mod_downloaded` | `_dl_meta`/`_dl_manifest` 改成 per-worker 快照，用闭包默认值 `g=gen` 传入回调；回调只认当前 gen | 连下 A/B，A 迟到 → 断言来源 record 到 A 的实例而非 B |
+| 3 | `src/downloader.py:111` `shutdown` / `:145` `shutdown_default_queue` | 在途任务也要置 `cancelled`：`w.requestInterruption()` + 遍历 `_active` 字典把对应 task 标记取消；`cancel=lambda` 里同时查 `w.isInterruptionRequested()` | 大文件在途调 shutdown → 断言 chunk 边界停、不落盘、不发 `finished_one` |
+| 4 | `src/pages_instances.py:2399` `_guard_running` | 除 `_game_procs` 外加查 `MainWindow._dl_workers`；下载中删除要显式拦截并提示 | 下载在途点删除 → 断言被拦、实例目录还在、任务中心无幽灵任务 |
+
+护栏：`store_detail` 已有 `_rebuild_gen`/`_deps_gen`，别重名；`pages_browse` 的 `_swr_key`/`_partial_keys` 已有 gen+key 联合判据，新 guard 要沿用同类写法。
+
+### 批次 2：账号/皮肤/修复的一致性（中风险，需模态/非模态双路径回归）
+
+| # | 文件:行号 | 改法 | 验收判据 |
+|---|---|---|---|
+| 5 | `src/accounts.py:173` `remove` | 删账号时同步清 `skins.json` 的 `active[acc_id]`/`active_cape[acc_id]`，走 skins manager 的公开方法（若有）而非直接改文件 | 删账号→同 UUID 重登→断言皮肤回默认，不继承旧皮肤 |
+| 6 | `src/skin_dialog.py:597/585` `_delete`/`_set_active` | 两处操作后补 `_notify_parent()`（与 `_on_refreshed`/`_on_uploaded` 对齐） | 非模态打开皮肤窗删正在用的皮肤→断言主窗头像即时刷新（当前模态路径也要回归不双刷） |
+| 7 | `src/core/mod_repair.py:167` | `download_mod_to(...)` 补 `manifest_out=...` 登记来源；下载前复检目标 jar 是否已被用户删除（被删则 skip，不写回） | 自动修复下载中删同名 jar → 断言 jar 不再出现；修复完成后 Mods 页能显示「资源中心」来源标签 |
+| 8 | `src/main_window.py:222/253` 首页实例卡内联色 | 给 `_InstanceCard` 加 `retheme()` 方法刷新边框/星标/播放按钮，由 `_retheme_apply` 末尾逐个调；**不要改布局几何** | 改强调色 live preview→断言卡片边框/星标色同步；round-218 的 ElidedLabel 省略断言必须仍过（上次就是这里误伤） |
+
+护栏：第 8 项动 UI，务必先 `cp src/main_window.py /tmp/mw_backup.py`，并单独跑 `test_round218` + `test_round224` + `test_round245(主题)` 再合入。
+
+### 批次 3：高风险事务/生命周期（单独排期，每项独立探针 + 备份）
+
+这四项都动**目录真删 / 进程 / 事务**，失败会丢用户数据。每项开工前 `cp` 对应文件，改完用临时目录造 fixture，不能拿真实实例/真实大厅测。
+
+| # | 文件:行号 | 症状与改法要点 | 验收判据 |
+|---|---|---|---|
+| 9 | `src/core/easytier.py:241` + `src/main_window.py:3892/3904/3984` + `main.py:634` | 退出链路全不调 `stop_node()`，`os._exit` 跳过 atexit → 僵尸进程。改法：四条退出路径统一先调 stop_node（幂等），再 os._exit；换大厅 `terminate→wait(5)→kill()` 后补二次 wait | 起节点后模拟托盘退出 → `Get-CimInstance Win32_Process` 查无 `easytier-core.exe`；再起一次同大厅无 IP 冲突（用假命令 mock，别真起网） |
+| 10 | `src/instances.py:845/793/1305` | 回收站只备份元数据却真 `rmtree` 目录 → 恢复得幽灵实例。改法：删除改为把目录移进 `<data>/trash/<id>/`（`os.replace`，同盘），恢复移回；跨盘才 fallback 复制；元数据与目录一起搬 | 建临时实例删→恢复→断言目录/文件/存档全在；永久删除→断言 trash 目录也清 |
+| 11 | `src/pages_instances.py:3557` `_MrpackDialog` | 安装中途关窗无 `closeEvent` 清理 → 半成品目录 + 幽灵任务。改法：加 `closeEvent/reject`，在途则 confirm，取消 Worker + `mgr.remove()` 回滚 | mrpack 下载中关窗 → 断言无实例、无残留目录、任务中心无 hanging |
+| 12 | `src/pages_instances.py:2932` `_err` + `src/modpack_import.py` | CF/zip 导入失败不像 mrpack 那样回滚 `mgr.remove()` → 空实例残留。改法：`_err` 里也 `mgr.remove(inst.id)` + 清目录 | 断网导入 CF zip 失败 → 断言实例列表干净、无空目录 |
+| 13 | `src/settings_dialog.py:2761/2777` | 切语言 `save_config(self.cfg)` 先落旧快照，`_rebuild`/`retranslate` 又 `load_config()` 覆盖草稿 → 未保存改动丢两次。改法：切语言只重绘文本，不碰 cfg 读写；草稿保存在内存里重建 UI 后回填 | 改 RAM/JVM 不保存 → 切 English → 断言 UI 仍是草稿值；点保存才落盘；`discard_changes` 仍能回滚全部 live 效果 |
+
+### 批次 4：收口（每批都做）
+
+- 新测试统一注册 `regress.py`，命名 `test_round260_<topic>.py`。
+- 全量门禁：regress / smoke / PII / compileall，逐条对比基线（34 历史噪音 + 3 条 `text_on_accent` KeyError 是已知的，别当成新回归去修）。
+- 若改了 UI 布局：离屏截图目视（`shots_all.py`），重点看首页卡片、设置页、皮肤窗。
+- 提交前确认 `git status` 只有预期文件；c/p 后更新 `CHANGELOG.md` 与本节勾掉已完成项。
+
+### 开工口令
+下次直接说「按 punchlist 三十六，从批次 1 开始」，我会先读本节 + 跑门禁，再逐批落地。
