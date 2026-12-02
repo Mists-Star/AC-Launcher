@@ -1972,11 +1972,11 @@ P2-14（具名崩溃规则表）。前两项必须有真实 HMCL / Prism 实例�
 
 | # | 文件:行号 | 症状与改法要点 | 验收判据 |
 |---|---|---|---|
-| 9 | `src/core/easytier.py:241` + `src/main_window.py:3892/3904/3984` + `main.py:634` | 退出链路全不调 `stop_node()`，`os._exit` 跳过 atexit → 僵尸进程。改法：四条退出路径统一先调 stop_node（幂等），再 os._exit；换大厅 `terminate→wait(5)→kill()` 后补二次 wait | 起节点后模拟托盘退出 → `Get-CimInstance Win32_Process` 查无 `easytier-core.exe`；再起一次同大厅无 IP 冲突（用假命令 mock，别真起网） |
-| 10 | `src/instances.py:845/793/1305` | 回收站只备份元数据却真 `rmtree` 目录 → 恢复得幽灵实例。改法：删除改为把目录移进 `<data>/trash/<id>/`（`os.replace`，同盘），恢复移回；跨盘才 fallback 复制；元数据与目录一起搬 | 建临时实例删→恢复→断言目录/文件/存档全在；永久删除→断言 trash 目录也清 |
-| 11 | `src/pages_instances.py:3557` `_MrpackDialog` | 安装中途关窗无 `closeEvent` 清理 → 半成品目录 + 幽灵任务。改法：加 `closeEvent/reject`，在途则 confirm，取消 Worker + `mgr.remove()` 回滚 | mrpack 下载中关窗 → 断言无实例、无残留目录、任务中心无 hanging |
-| 12 | `src/pages_instances.py:2932` `_err` + `src/modpack_import.py` | CF/zip 导入失败不像 mrpack 那样回滚 `mgr.remove()` → 空实例残留。改法：`_err` 里也 `mgr.remove(inst.id)` + 清目录 | 断网导入 CF zip 失败 → 断言实例列表干净、无空目录 |
-| 13 | `src/settings_dialog.py:2761/2777` | 切语言 `save_config(self.cfg)` 先落旧快照，`_rebuild`/`retranslate` 又 `load_config()` 覆盖草稿 → 未保存改动丢两次。改法：切语言只重绘文本，不碰 cfg 读写；草稿保存在内存里重建 UI 后回填 | 改 RAM/JVM 不保存 → 切 English → 断言 UI 仍是草稿值；点保存才落盘；`discard_changes` 仍能回滚全部 live 效果 |
+| ✅ 9 | `src/core/easytier.py:241` + `main.py:634`（main_window 无需改） | 退出链路全不调 `stop_node()`，`os._exit` 跳过 atexit → 僵尸进程。改法：四条退出路径统一先调 stop_node（幂等），再 os._exit；换大厅 `terminate→wait(5)→kill()` 后补二次 wait | 起节点后模拟托盘退出 → `Get-CimInstance Win32_Process` 查无 `easytier-core.exe`；再起一次同大厅无 IP 冲突（用假命令 mock，别真起网） |
+| ✅ 10 | `src/instances.py:845/793/1305` | 回收站只备份元数据却真 `rmtree` 目录 → 恢复得幽灵实例。改法：删除改为把目录移进 `<data>/trash/<id>/`（`os.replace`，同盘），恢复移回；跨盘才 fallback 复制；元数据与目录一起搬 | 建临时实例删→恢复→断言目录/文件/存档全在；永久删除→断言 trash 目录也清 |
+| ✅ 11 | `src/pages_instances.py` `_MrpackDialog` | 安装中途关窗无 `closeEvent` 清理 → 半成品目录 + 幽灵任务。改法：加 `closeEvent/reject`，在途则 confirm，取消 Worker + `mgr.remove()` 回滚 | mrpack 下载中关窗 → 断言无实例、无残留目录、任务中心无 hanging |
+| ✅ 12 | `src/pages_instances.py` `_err` + `src/modpack_import.py` | CF/zip 导入失败不像 mrpack 那样回滚 `mgr.remove()` → 空实例残留。改法：`_err` 里也 `mgr.remove(inst.id)` + 清目录 | 断网导入 CF zip 失败 → 断言实例列表干净、无空目录 |
+| ✅ 13 | `src/settings_dialog.py` `_on_lang_toggle`/`_rebuild`/`_build_ui` | 切语言 `save_config(self.cfg)` 先落旧快照，`_rebuild`/`retranslate` 又 `load_config()` 覆盖草稿 → 未保存改动丢两次。改法：切语言只重绘文本，不碰 cfg 读写；草稿保存在内存里重建 UI 后回填 | 改 RAM/JVM 不保存 → 切 English → 断言 UI 仍是草稿值；点保存才落盘；`discard_changes` 仍能回滚全部 live 效果 |
 
 ### 批次 4：收口（每批都做）
 
@@ -2173,3 +2173,33 @@ Qt teardown 噪音（`test_round255_effects_perf` 11/0、`test_round256_versions
 
 **未动、留后续批次**：§三十六批次 3（事务/生命周期）、批次 4（收口），
 以及 §三十七 D 列的「施工图没覆盖的老账」（建议批次 5）。
+
+## 四十一、round-260 批次 3 施工记录（2026-12-02，用户「接着上次的继续」）
+
+> 范围：§三十六批次 3 五项高风险事务/生命周期（#9~#13）。四项动
+> 目录真删/进程/事务，全部先 `cp` 备份、用临时目录造 fixture，
+> 不拿真实实例/真实大厅测。备份在验证通过后清理。
+
+| # | 改动 | 关键实现 |
+|---|---|---|
+| 9 | `src/core/easytier.py`、`main.py` | 抽 `_terminate_proc()`：terminate→wait(5)→kill→**二次 wait**（原来 kill 后不 wait，僵尸 + 虚拟 IP 占用）。换大厅与 `stop_node` 统一走它；`stop_node` 幂等。`main.py` 把 `stop_node` 挂 `app.aboutToQuit`（托盘/强退/关窗/换大厅四条路径共同收口），`os._exit` 前再兜底调一次 |
+| 10 | `src/instances.py`、`i18n.py` | 回收站从「元数据移走 + 目录 rmtree」改为「目录 `os.replace` 原子移进 `trash/dirs/<id>/`，跨盘 copytree 兜底」；`restore_from_trash` 原样搬回（目标已存在则不覆盖、保留条目）；`delete_from_trash`/`clear_trash` 连目录真清。索引加 `original_root`。i18n 删除警告改为「移入回收站可恢复」，中英同步 |
+| 11 | `src/pages_instances.py` `_MrpackDialog` | 加 `_busy()`/`closeEvent()`：在途关窗先确认，取消则 `worker.abort()+wait(3000)`、`mgr.purge()` 彻底回滚（元数据/目录/回收站条目全清）、任务中心标 cancel。`_err` 加 `_closing` 门禁避免迟到回调二次回滚；新增中英 i18n |
+| 12 | `src/modpack_import.py`、`src/instances.py`、`src/pages_instances.py` | 抽 `InstancesManager.purge()`（跳过回收站彻底删，供 11/12 共用）；`_inst_guard` 上下文管理器包住四个 importer 的 `mgr.add()` 之后步骤，异常即 purge 半成品，成功不动；`_run_pack_import._err` 补 `_refresh()` 清幽灵卡片 |
+| 13 | `src/settings_dialog.py` | 根因：`_build_ui()` 第一行 `self.cfg = load_config()`，`_on_lang_toggle` 又先把旧快照 `save_config` 落盘 → 草稿连丢两次。改：`_build_ui`/`reload` 加 `preserve_cfg` 参数 + `_lang_switching` 标志（主窗 retranslate 调 reload 不带参数也能感知）；切语言只改内存 cfg + 重绘，不碰磁盘，草稿由 `_rebuild._sync_ui_to_cfg` 回收内存后原样回填；点保存才落盘 |
+
+**验证**：新增 `tests/test_round260_batch3.py` **53 PASS / 0 FAIL**（含临时目录
+真实文件搬移/恢复/存档字节比对、假 Popen 的 terminate→wait→kill→wait 调用
+序列、损坏 zip 真实导入失败无残留、切语言草稿内存链），已注册 `regress.py`。
+同步更新 `tests/test_round228_batch2.py` P2-6 三条断言：旧测试 mock
+`shutil.rmtree` 验证「真删失败回报」，与新「移到回收站」语义冲突；
+按等价强度改为「搬不动回报原路径 / 成功落到回收站目标」，不删断言不放宽，
+21/21 全过。
+
+**门禁**：开工基线 regress **76 通过 / 36 失败**；smoke 17/17、PII 零残留、
+compileall 全过。最终 regress **79 通过 / 34 失败**：+1 为新增批次3，
++2 为 round-255/228 历史 teardown 噪音漂移转 OK；失败集合从 36 降到 34，
+**无新增失败**。相邻批次 1（25/0）/2（27/0）/round-261（23/0）全过。
+
+**未动、留后续**：§三十七 D 列「施工图没覆盖的老账」（建议批次 5），
+含 §五 P0/P1、§十三弹窗收敛、§十六 10+ 条、§三十二 5 条专项、§三十三/三十四卡顿 9 项。

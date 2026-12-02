@@ -20,6 +20,35 @@ from typing import Callable
 from .i18n import t
 
 
+class _inst_guard:
+    """导入失败即彻底回滚刚建的实例（round-260 批次3 #12）。
+
+    CF/zip/文件夹导入都是先 ``mgr.add()`` 再下载/解压，中途失败会留下空
+    实例与半成品目录（以前只有 mrpack 对话框做了回滚）。用 with 包住
+    ``mgr.add()`` 之后的全部步骤：异常 → ``mgr.purge()``（元数据 + 目录 +
+    回收站条目一起清），成功 → 什么都不做。调用方无需改返回值语义。
+    """
+
+    def __init__(self, mgr):
+        self.mgr = mgr
+        self.inst = None
+
+    def __enter__(self):
+        return self
+
+    def created(self, inst):
+        self.inst = inst
+        return inst
+
+    def __exit__(self, exc_type, exc, tb):
+        if exc_type is not None and self.inst is not None:
+            try:
+                self.mgr.purge(self.inst.id)
+            except Exception:  # noqa: BLE001 - 回滚失败不能盖住原异常
+                pass
+        return False  # 原异常照常抛出，调用方照常报错
+
+
 def tick_import_progress(state: dict, progress) -> None:
     """整合包导入进度的 200ms 轮询回调（round-222 抽取公共实现）。
 
@@ -204,16 +233,18 @@ def import_mrpack(path: str, mgr, mirror: str = "official") -> object:
             loader = "forge"
         elif did == "neoforge":
             loader = "neoforge"
-    inst = mgr.add(name=name, game_version=mc_version or "1.21.4", loader=loader,
-                   isolation="default")
-    inst.version_id = launch_version or ""
-    mgr._persist(inst)
-    install.install_mrpack(path, inst.mc_dir, game_dir=inst.game_dir,
-                           mirror=mirror)
-    # round-197：登记模组来源（整合包里的 jar 本来没有可靠的 project_id，
-    # 但至少要让玩家在模组列表里看得出"这是整合包带来的"）
-    _record_pack_sources(inst, source="modpack", title=name)
-    return inst
+    with _inst_guard(mgr) as _guard:
+        inst = _guard.created(mgr.add(
+            name=name, game_version=mc_version or "1.21.4", loader=loader,
+            isolation="default"))
+        inst.version_id = launch_version or ""
+        mgr._persist(inst)
+        install.install_mrpack(path, inst.mc_dir, game_dir=inst.game_dir,
+                               mirror=mirror)
+        # round-197：登记模组来源（整合包里的 jar 本来没有可靠的 project_id，
+        # 但至少要让玩家在模组列表里看得出"这是整合包带来的"）
+        _record_pack_sources(inst, source="modpack", title=name)
+        return inst
 
 
 def _record_pack_sources(inst, source: str, title: str = "",
@@ -304,6 +335,19 @@ def import_curseforge_zip(
     mirror: str = "official",
     progress: Callable[[str, int, int], bool] | None = None,
 ) -> object:
+    """CurseForge zip 导入；失败由 :class:`_inst_guard` 彻底回滚半成品。"""
+    with _inst_guard(mgr) as _guard:
+        return _import_curseforge_zip_impl(
+            path, mgr, mirror, progress, guard=_guard)
+
+
+def _import_curseforge_zip_impl(
+    path: str,
+    mgr,
+    mirror: str = "official",
+    progress: Callable[[str, int, int], bool] | None = None,
+    guard=None,
+) -> object:
     """Install a CurseForge-format .zip modpack into a fresh AC instance.
 
     ``progress`` receives (file_name, current, total) and may return False to
@@ -322,6 +366,8 @@ def import_curseforge_zip(
         loader_version=info["loader_version"],
         isolation="default",
     )
+    if guard is not None:
+        guard.created(inst)  # 从这一刻起，任何异常都会 purge 掉它
     # copy overrides into instance root
     # round-40 P0 安全：overrides 相对路径必须仍在实例目录内（防 `..` 穿越
     # 把文件写到任意路径，覆盖启动器配置/用户文件）。
@@ -445,11 +491,13 @@ def import_zip_as_instance(path: str, mgr) -> object:
 
         game_version = _guess_mc_version_from_dir(mc_dir) or "?"
         loader = _guess_loader_from_dir(mc_dir)
-        inst = mgr.add(name=name, game_version=game_version, loader=loader,
-                   isolation="default")
-        # copy contents into AC instance dir
-        _copy_tree(mc_dir, inst.mc_dir)
-        mgr._persist(inst)
+        with _inst_guard(mgr) as _guard:
+            inst = _guard.created(mgr.add(
+                name=name, game_version=game_version, loader=loader,
+                isolation="default"))
+            # copy contents into AC instance dir
+            _copy_tree(mc_dir, inst.mc_dir)
+            mgr._persist(inst)
         return inst
     except Exception:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -464,12 +512,14 @@ def import_folder_as_instance(folder: str, mgr) -> object:
         folder = os.path.join(folder, ".minecraft")
     game_version = _guess_mc_version_from_dir(folder) or "?"
     loader = _guess_loader_from_dir(folder)
-    inst = mgr.add(name=name, game_version=game_version, loader=loader,
-                   isolation="default")
-    _copy_tree(folder, inst.mc_dir)
-    mgr._persist(inst)
-    # round-197：导入的实例里那些 jar 标成「导入」来源（区别于手动放入）
-    _record_pack_sources(inst, source="imported", title=name)
+    with _inst_guard(mgr) as _guard:
+        inst = _guard.created(mgr.add(
+            name=name, game_version=game_version, loader=loader,
+            isolation="default"))
+        _copy_tree(folder, inst.mc_dir)
+        mgr._persist(inst)
+        # round-197：导入的实例里那些 jar 标成「导入」来源（区别于手动放入）
+        _record_pack_sources(inst, source="imported", title=name)
     return inst
 
 

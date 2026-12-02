@@ -442,8 +442,14 @@ class SettingsPage(QWidget):
         sa.setFrameShape(QScrollArea.NoFrame)
         return sa
 
-    def _build_ui(self):
-        self.cfg = load_config()
+    def _build_ui(self, *, preserve_cfg: bool = False):
+        # round-260 批次3 #13：切语言重建 UI 时**不能**从磁盘重读 cfg ——
+        # 那会把玩家未保存的草稿（RAM/JVM/命令等，只存在 widget 里）冲掉。
+        # 常规入口（首次构造 / reload）仍从磁盘读；语言切换走 preserve_cfg，
+        # 草稿已在 _rebuild → _sync_ui_to_cfg 回收到 self.cfg，原样回填。
+        if not preserve_cfg:
+            self.cfg = load_config()
+        self._lang_switching = False   # round-260 批次3 #13：切语言期间保草稿
         self._custom_color = ""
         # round-66：对整个设置对话框安装事件过滤器，覆盖窗口内所有
         # QSpinBox / QComboBox / QSlider —— 滚动页面时悬停不再误调数值。
@@ -560,12 +566,18 @@ class SettingsPage(QWidget):
             self._sec_pages[idx] = wrapper
         self._sec_stack.setCurrentIndex(idx)
 
-    def reload(self):
+    def reload(self, *, preserve_cfg: bool = False):
         """Tear down and rebuild all controls from the current config.
 
         Called by MainWindow when re-entering the settings page (e.g. after a
         language switch) so the UI reflects the latest cfg and translations.
+
+        round-260 批次3 #13：``preserve_cfg=True`` 或 ``_lang_switching``
+        时保留内存里的草稿，不从磁盘重读（切语言专用；普通进入设置页仍读盘
+        拿最新值）。主窗 retranslate_ui 调 reload() 不带参数，靠这个标志感知。
         """
+        if not preserve_cfg:
+            preserve_cfg = bool(getattr(self, "_lang_switching", False))
         self._rebuilding = True
         try:
             # Delete old widgets first, then rebuild in place.
@@ -588,7 +600,7 @@ class SettingsPage(QWidget):
                 obj = self.__dict__[_name]
                 if isinstance(obj, QWidget):
                     self.__dict__[_name] = None
-            self._build_ui()
+            self._build_ui(preserve_cfg=preserve_cfg)
         finally:
             self._rebuilding = False
 
@@ -2754,25 +2766,30 @@ class SettingsPage(QWidget):
         rb = self.sender()
         if rb and hasattr(rb, "lang_code"):
             set_language(rb.lang_code)
+            # round-260 批次3 #13：切语言**只改内存 + 重绘文本**，绝不
+            # save_config(self.cfg) —— 旧实现在这里把「上次保存的旧快照」
+            # 落盘（草稿只在 widget 里、不在 cfg），随后 _rebuild / 主窗
+            # retranslate 的 _build_ui 又 load_config 覆盖 → 未保存改动
+            # 连丢两次。现在草稿先由 _rebuild 的 _sync_ui_to_cfg 收回内存，
+            # 全程不碰磁盘；语言本身等玩家点「保存」才随 cfg 一起落盘。
             self.cfg["language"] = rb.lang_code
-            # round-46：原逻辑只在内存改 cfg，
-            # 重启后 load_config 读旧值 → 看似切不回去。改为切语言即时落盘。
+            self._lang_switching = True
             try:
-                save_config(self.cfg)
-            except Exception as _e:  # noqa: BLE001 - 写盘失败不能装作已生效
-                warn(self, t("settings.update"),
-                     t("err.config_save_failed", err=str(_e)))
-            self._rebuild()
-            # round-44 E2：切语言即时同步主窗口 retranslate（否则
-            # 「设置页英文 / 主页中文」割裂，需要手动重启才会统一）。
-            try:
-                win = self.parent()
-                while win is not None and not hasattr(win, "retranslate_ui"):
-                    win = win.parent()
-                if win is not None and win is not self:
-                    win.retranslate_ui()
-            except Exception:
-                pass
+                self._rebuild()
+                # round-44 E2：切语言即时同步主窗口 retranslate（否则
+                # 「设置页英文 / 主页中文」割裂，需要手动重启才会统一）。
+                # 主窗会调 settings_page.reload()；_lang_switching 让 reload
+                # 也走 preserve_cfg，草稿不被磁盘快照覆盖。
+                try:
+                    win = self.parent()
+                    while win is not None and not hasattr(win, "retranslate_ui"):
+                        win = win.parent()
+                    if win is not None and win is not self:
+                        win.retranslate_ui()
+                except Exception:
+                    pass
+            finally:
+                self._lang_switching = False
 
     def _rebuild(self):
         """Tear down and rebuild the whole dialog so every string reflects
@@ -2788,7 +2805,7 @@ class SettingsPage(QWidget):
                 obj = self.__dict__[_name]
                 if isinstance(obj, QWidget):
                     self.__dict__[_name] = None
-            self._build_ui()
+            self._build_ui(preserve_cfg=True)
         finally:
             self._rebuilding = False
 

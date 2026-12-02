@@ -8,6 +8,38 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-260 批次3（2026-12-02）— 高风险事务/生命周期五项
+
+按 `docs/quality_punchlist.md` §三十六批次 3 落地 #9~#13。四项动目录真删/进程/
+事务，全部先备份、用临时目录 fixture 验证，不拿真实实例/真实大厅测。
+
+- **#9 EasyTier 僵尸进程**：`core/easytier.py` 抽 `_terminate_proc()`
+  （terminate→wait(5)→kill→**二次 wait**，原来 kill 后不 wait 导致僵尸 +
+  虚拟 IP 占用）；换大厅与 `stop_node` 统一走它。`main.py` 把 `stop_node`
+  挂 `app.aboutToQuit`（四条退出路径共同收口），`os._exit` 前再兜底一次。
+- **#10 回收站假删除**：`instances.py` 删除从「元数据移走 + 目录 rmtree」
+  改为「目录 `os.replace` 原子移进 `trash/dirs/<id>/`，跨盘 copytree 兜底」；
+  恢复原样搬回（目标已存在不覆盖），永久删除连目录真清；索引存
+  `original_root`。i18n 删除警告同步改为「移入回收站可恢复」（中英）。
+- **#11 mrpack 关窗**：`_MrpackDialog` 加 `closeEvent`：在途先确认 →
+  `worker.abort()+wait(3000)` → `mgr.purge()` 彻底回滚 → 任务中心标 cancel；
+  `_err` 加 `_closing` 门禁防迟到回调二次回滚。
+- **#12 CF/zip 导入失败残留**：抽 `InstancesManager.purge()`（跳过回收站
+  彻底删），新增 `_inst_guard` 上下文包住四个 importer，异常即 purge 半成品；
+  `_run_pack_import._err` 补 `_refresh()` 清 UI 幽灵卡片。
+- **#13 切语言丢草稿**：根因是 `_build_ui()` 的 `load_config()` 与切语言时
+  `save_config(旧快照)` 叠加，草稿连丢两次。改为 `_build_ui`/`reload` 支持
+  `preserve_cfg` + `_lang_switching` 标志（主窗 retranslate 自动感知），
+  切语言只改内存 + 重绘、不碰磁盘，草稿由 `_rebuild` 回收内存后原样回填；
+  点保存才落盘。
+
+**验证**：新增 `tests/test_round260_batch3.py` **53 PASS / 0 FAIL**
+（临时目录真实文件搬移/恢复/存档字节比对、假 Popen 调用序列、损坏 zip
+真实导入失败、切语言草稿内存链），注册 `regress.py`。同步按等价强度更新
+`test_round228_batch2.py` P2-6 三条断言（旧测试验证「真删」与新「移到回收站」
+语义冲突，未删断言未放宽），21/21 全过。全量 regress **79 通过 / 34 失败**
+（基线 76/36，无新增失败），smoke 17/17、PII 零残留、compileall 全过。
+
 ## round-261（2026-12-02）— 体检判据准确度 + 状态刷新链路
 
 用户要求「查所有侦察和体检等状态刷新以及准确度和合理度」。两路只读审计

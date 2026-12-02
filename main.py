@@ -615,6 +615,15 @@ def main():
         app.aboutToQuit.connect(lambda: shutdown_default_queue(4000))
     except Exception:
         pass
+    # round-260 批次3 #9：托盘退出 / 强制退出 / 标题栏关闭 / 换大厅都汇聚到
+    # QApplication.quit()，aboutToQuit 是它们共同的收口；把 easytier 节点停掉
+    # 挂在这里，就不必在四条路径各写一遍（且 os._exit 会跳过 atexit）。
+    # stop_node 幂等，重复调用安全。
+    try:
+        from src.core.easytier import stop_node as _et_stop
+        app.aboutToQuit.connect(_et_stop)
+    except Exception:
+        pass
 
     code = app.exec()
     # round-35：关闭启动日志句柄（之前全程不关，直到进程退出 OS 兜底）
@@ -629,6 +638,13 @@ def main():
     try:
         sys.stdout.flush()
         sys.stderr.flush()
+    except Exception:
+        pass
+    # 兜底：aboutToQuit 可能被异常路径绕过，os._exit 又不跑 atexit。
+    # 幂等调用，正常路径这里通常是 no-op。
+    try:
+        from src.core.easytier import stop_node as _et_stop
+        _et_stop()
     except Exception:
         pass
     os._exit(code)

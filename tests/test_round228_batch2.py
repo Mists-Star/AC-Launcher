@@ -162,44 +162,44 @@ check("P1-3 外来实例真实 assets 仍被备份",
 
 
 # ── [3] P2-6 InstancesManager.remove 返回失败项 ────────────────────────
+# round-260 批次3 #10：删除语义从「rmtree 真删」升级为「os.replace 移进
+# 回收站」（可恢复）。这里保留等价强度的行为断言：移不动要回报原路径、
+# 移成功要落到回收站目标 —— 不再断言"目录消失"（那正是被修掉的 bug）。
 root = tempfile.mkdtemp(prefix="ac228b_remove_")
 write(os.path.join(root, "a.txt"))
 rm_inst = fake_inst(root, root=root)
-# round-243：remove() 现在先把**元数据**移进回收站（可恢复），再删游戏目录。
-# 这个测试关心的是"删目录失败要回报"这一半，所以把回收站那步打空。
-fake_mgr = types.SimpleNamespace(
-    _instances={"deadbeef": rm_inst}, _current="deadbeef",
-    _persist=lambda **kw: None,
-    _move_to_trash=lambda *a, **kw: None)
-
-_orig_rmtree = shutil.rmtree
 
 
-def _partial_rmtree(path, **kw):
-    cb = kw.get("onexc") or kw.get("onerror")
-    if cb:
-        cb(os.remove, os.path.join(path, "locked.txt"), OSError("busy"))
+def _fake_mgr(inst, iid):
+    return types.SimpleNamespace(
+        _instances={iid: inst}, _current=iid,
+        _persist=lambda **kw: None,
+        _move_to_trash=lambda *a, **kw: None,
+        _trash_dir_for=lambda _iid: os.path.join(root, "trash", _iid),
+        _move_dir=lambda src, dst: (_ for _ in ()).throw(OSError("busy")))
 
 
-shutil.rmtree = _partial_rmtree
-try:
-    failed = I.InstancesManager.remove(fake_mgr, "deadbeef")
-finally:
-    shutil.rmtree = _orig_rmtree
-check("P2-6 remove 返回删不掉的路径", len(failed) == 1 and "locked.txt" in failed[0],
-      str(failed))
+fake_mgr = _fake_mgr(rm_inst, "deadbeef")
+failed = I.InstancesManager.remove(fake_mgr, "deadbeef")
+check("P2-6 remove 返回搬不动的路径",
+      len(failed) == 1 and failed[0] == root, str(failed))
 check("P2-6 元数据仍按原语义移除", "deadbeef" not in fake_mgr._instances)
 
-# 删干净时返回空列表
+# 成功路径：目录移进回收站目标，返回空列表
 root2 = tempfile.mkdtemp(prefix="ac228b_remove2_")
 write(os.path.join(root2, "a.txt"))
+moved = []
 fake_mgr2 = types.SimpleNamespace(
     _instances={"x": fake_inst(root2, root=root2, iid="x")},
     _current="x", _persist=lambda **kw: None,
-    _move_to_trash=lambda *a, **kw: None)
+    _move_to_trash=lambda *a, **kw: None,
+    _trash_dir_for=lambda iid: os.path.join(root2, "..", "trash", iid),
+    _move_dir=lambda src, dst: moved.append((src, dst)))
 failed2 = I.InstancesManager.remove(fake_mgr2, "x")
-check("P2-6 删干净时返回空列表", failed2 == [], str(failed2))
-check("P2-6 正常删除真的清了目录", not os.path.exists(root2))
+check("P2-6 移动成功时返回空列表", failed2 == [], str(failed2))
+check("P2-6 目录移进回收站目标（不是真删）",
+      len(moved) == 1 and moved[0][0] == root2
+      and moved[0][1].endswith(os.path.join("trash", "x")), str(moved))
 
 
 # ── [4] P2-7 判定收敛 + i18n 对称 ─────────────────────────────────────

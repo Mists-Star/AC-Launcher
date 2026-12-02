@@ -623,6 +623,8 @@ class InstancesManager:
     #   data/instances.index.json         摘要索引（渲染字段，启动秒开；lazy 全量）
     #   data/instances_trash/<id>.json    回收站实例元数据（原子写）
     #   data/instances_trash/index.json   回收站索引（删除时间、原路径等）
+    #   data/instances_trash/dirs/<id>/   回收站实例目录（round-260 批次3 #10：
+    #                                    原来只搬元数据却真删目录，恢复=幽灵实例）
     # 旧版单文件首次启动一次性迁移后改名 .legacy.bak。
     def __init__(self):
         self._dir = os.path.join(get_data_dir(), "instances")
@@ -790,28 +792,65 @@ class InstancesManager:
         idx = self._read_trash_index()
         return list(idx.get("items", {}).values())
 
+    def _trash_dir_for(self, instance_id: str) -> str:
+        return os.path.join(self._trash_dir, "dirs", instance_id)
+
+    @staticmethod
+    def _move_dir(src: str, dst: str) -> None:
+        """同盘 os.replace 移动目录；跨盘 fallback 复制后删源。
+
+        round-260 批次3 #10：回收站必须连**目录**一起搬，不能只搬元数据。
+        同盘用 os.replace 原子移动（秒级、零拷贝）；EXDEV 跨盘才 copytree。
+        失败一律抛给调用方（由调用方决定回滚），不静默吞。
+        """
+        if not os.path.isdir(src):
+            return
+        parent = os.path.dirname(dst)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        try:
+            os.replace(src, dst)
+        except OSError:
+            # EXDEV 或目标卷不支持 rename → 复制后删源
+            if os.path.isdir(dst):
+                shutil.rmtree(dst, ignore_errors=True)
+            shutil.copytree(src, dst)
+            shutil.rmtree(src)
+
     def restore_from_trash(self, instance_id: str) -> bool:
-        """将实例从回收站恢复到实例列表。"""
+        """将实例从回收站恢复到实例列表（元数据 + 目录一起搬回）。"""
         idx = self._read_trash_index()
-        item = idx.get("items", {}).pop(instance_id, None)
+        item = idx.get("items", {}).get(instance_id)
         if item is None:
             return False
         raw = item.get("data")
         if not raw:
+            idx["items"].pop(instance_id, None)
             self._write_trash_index(idx)
             return False
-        # 写回实例文件
+        # round-260 批次3 #10：目录先从 trash 搬回原位；目标已存在（用户
+        # 手建同名目录）时不覆盖，直接判失败、条目保留在回收站。
+        trashed = self._trash_dir_for(instance_id)
+        target = item.get("original_root") or raw.get("_original_root") or ""
+        if os.path.isdir(trashed) and target:
+            if os.path.exists(target):
+                return False
+            try:
+                self._move_dir(trashed, target)
+            except Exception:  # noqa: BLE001 - 搬不动就保留回收站条目
+                return False
+        # 写回实例文件 + 索引
         self._write_inst_file(raw)
-        # 重新加载实例
         inst = self._from_dict(raw, iid=instance_id)
         if inst.id:
             self._instances[inst.id] = inst
+        idx["items"].pop(instance_id, None)
         self._write_trash_index(idx)
         self._persist()
         return True
 
     def delete_from_trash(self, instance_id: str) -> bool:
-        """从回收站永久删除实例（仅元数据）。"""
+        """从回收站永久删除实例（元数据 + 目录真删）。"""
         idx = self._read_trash_index()
         if instance_id not in idx.get("items", {}):
             return False
@@ -824,6 +863,8 @@ class InstancesManager:
                 os.remove(trash_file)
         except OSError:
             pass
+        # round-260 批次3 #10：永久删除要连目录一起清
+        shutil.rmtree(self._trash_dir_for(instance_id), ignore_errors=True)
         return True
 
     def clear_trash(self) -> int:
@@ -832,14 +873,17 @@ class InstancesManager:
         count = len(idx.get("items", {}))
         idx["items"] = {}
         self._write_trash_index(idx)
-        # 删除所有回收站实例文件
+        # 删除所有回收站实例文件与目录
         if os.path.isdir(self._trash_dir):
             for fn in os.listdir(self._trash_dir):
-                if fn.endswith(".json"):
-                    try:
-                        os.remove(os.path.join(self._trash_dir, fn))
-                    except OSError:
-                        pass
+                p = os.path.join(self._trash_dir, fn)
+                try:
+                    if fn.endswith(".json") and os.path.isfile(p):
+                        os.remove(p)
+                    elif fn == "dirs" and os.path.isdir(p):
+                        shutil.rmtree(p, ignore_errors=True)
+                except OSError:
+                    pass
         return count
 
     def _move_to_trash(self, instance_id: str, inst: Instance) -> None:
@@ -868,6 +912,9 @@ class InstancesManager:
             "game_version": inst.game_version,
             "loader": inst.loader,
             "deleted_at": raw["_trashed_at"],
+            # round-260 批次3 #10：恢复目录要搬回这里，索引里也存一份，
+            # 免得 raw 缺 _original_root 时恢复变幽灵实例。
+            "original_root": raw.get("_original_root", ""),
             "data": raw,
         }
         self._write_trash_index(idx)
@@ -1303,28 +1350,59 @@ class InstancesManager:
         return inst
 
     def remove(self, instance_id: str) -> list[str]:
-        """将实例移至回收站。返回**删不掉**的磁盘路径列表（空列表 = 删干净了）。
+        """将实例移至回收站（元数据 + 目录）。返回**搬不动**的磁盘路径列表。
 
-        实例元数据移至回收站（可恢复），游戏目录文件尝试删除。
-        导入的外部实例仅移除元数据，不删除游戏目录。
+        round-260 批次3 #10：旧实现只搬元数据却 rmtree 真删目录，恢复出来
+        全是幽灵实例。现在目录用 os.replace 原子移进 ``trash/dirs/<id>/``，
+        恢复时原样搬回；跨盘才 fallback 复制 + 删源。外部实例仍只移除元数据，
+        绝不碰别人的游戏目录。
         """
         failed: list[str] = []
         inst = self._instances.pop(instance_id, None)
         if inst is not None:
+            root = inst.root
             # 先移至回收站（保留元数据以便恢复）
             self._move_to_trash(instance_id, inst)
-            # 非外部实例：尝试删除游戏目录
+            # 非外部实例：把整个目录搬进回收站，而不是真删
             if not inst.external:
                 inst._strip_shared_junctions(inst.mc_dir)
-                root = inst.root
                 if os.path.isdir(root):
-                    def _collect(func, path, exc):
-                        failed.append(path)
-                    shutil.rmtree(root, onexc=_collect)
+                    try:
+                        self._move_dir(root, self._trash_dir_for(instance_id))
+                    except Exception:  # noqa: BLE001 - 搬不动报告残留路径
+                        failed.append(root)
         if self._current == instance_id:
             self._current = next(iter(self._instances), None)
         self._persist(dropped=instance_id)
         return failed
+
+    def purge(self, instance_id: str) -> None:
+        """彻底删除实例：元数据 + 目录 + 回收站条目（round-260 批次3 #11/#12）。
+
+        只给**导入失败 / 关窗取消**这类「实例从未真正交付给用户」的场景用：
+        半成品不该留在回收站占位。正常删除请走 :meth:`remove`。
+        """
+        inst = self._instances.pop(instance_id, None)
+        if inst is not None and not inst.external:
+            try:
+                inst._strip_shared_junctions(inst.mc_dir)
+            except Exception:  # noqa: BLE001
+                pass
+            shutil.rmtree(inst.root, ignore_errors=True)
+        shutil.rmtree(self._trash_dir_for(instance_id), ignore_errors=True)
+        try:
+            if os.path.exists(os.path.join(self._trash_dir,
+                                           f"{instance_id}.json")):
+                os.remove(os.path.join(self._trash_dir, f"{instance_id}.json"))
+            idx = self._read_trash_index()
+            if instance_id in idx.get("items", {}):
+                idx["items"].pop(instance_id, None)
+                self._write_trash_index(idx)
+        except OSError:
+            pass
+        if self._current == instance_id:
+            self._current = next(iter(self._instances), None)
+        self._persist(dropped=instance_id)
 
     @property
     def current_id(self) -> Optional[str]:

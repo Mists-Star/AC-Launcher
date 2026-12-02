@@ -2949,6 +2949,13 @@ class InstancesPage(QWidget):
 
         def _err(e):
             get_task_center().fail(_tid, detail=str(e))
+            # round-260 批次3 #12：导入函数内部已用 _inst_guard.purge 回滚
+            # 半成品，这里再刷一次列表确保 UI 不留幽灵卡片（内部 remove
+            # 幂等，重复调用不会误删别的实例）。
+            try:
+                self._refresh()
+            except Exception:  # noqa: BLE001
+                pass
             if isinstance(e, NetError):
                 warn(self, t("modpack.title"), str(e))
             else:
@@ -3587,6 +3594,10 @@ class _MrpackDialog(QDialog):
         self.info = info
         self.mgr = manager()
         self._inst = None
+        self._worker = None
+        self._task_id = ""
+        self._closing = False
+        self._finished = False
         self.setWindowTitle(t("mrpack.title"))
         self.setMinimumWidth(480)
         self.setMinimumHeight(420)
@@ -3703,7 +3714,65 @@ class _MrpackDialog(QDialog):
     def _on_pack_step(self, key: str) -> None:
         self.status.setText(str(key))
 
+    def _busy(self) -> bool:
+        """安装是否仍在途（Worker 活着且未收尾）。"""
+        w = getattr(self, "_worker", None)
+        if w is None:
+            return False
+        try:
+            return w.isRunning() and not getattr(self, "_finished", False)
+        except RuntimeError:  # C++ 对象已删除
+            return False
+
+    def _mark_finished(self) -> None:
+        self._finished = True
+
+    def _rollback(self, *, to_trash: bool = True) -> None:
+        """撤销刚创建的半成品实例（元数据 + 目录）。
+
+        round-260 批次3 #11/#12：失败/关窗都要回滚，否则空实例与半成品
+        目录残留。``to_trash=False`` 时永久删除（安装失败的实例没有保留价值）。
+        """
+        inst = getattr(self, "_inst", None)
+        if inst is None:
+            return
+        self._inst = None
+        try:
+            if to_trash:
+                self.mgr.remove(inst.id)
+            else:
+                # purge：元数据 + 目录 + 回收站条目一次清干净（#10/#11 共用）
+                self.mgr.purge(inst.id)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def closeEvent(self, event):
+        """安装中途关窗：确认 → 取消 Worker → 回滚半成品（批次3 #11）。"""
+        if getattr(self, "_closing", False):
+            super().closeEvent(event)
+            return
+        if self._busy():
+            from .win_rounded import ask
+            ans = ask(self, t("mrpack.title"), t("mrpack.close_while_installing"),
+                      buttons=(t("common.cancel"),
+                               t("mrpack.close_and_cancel")))
+            if ans != t("mrpack.close_and_cancel"):
+                event.ignore()
+                return
+            self._closing = True
+            w = self._worker
+            try:
+                w.abort()
+                w.wait(3000)
+            except Exception:  # noqa: BLE001
+                pass
+            self._rollback(to_trash=False)
+            from .core.task_center import get_task_center
+            get_task_center().cancel(self._task_id, detail="user closed dialog")
+        super().closeEvent(event)
+
     def _done(self, result):
+        self._mark_finished()
         self.bar.setVisible(False)
         self.status.setText(t("mrpack.done"))
         # ☠ round-245 P0：install_mrpack 返回的 launch version id 以前被当
@@ -3725,21 +3794,17 @@ class _MrpackDialog(QDialog):
         _T.singleShot(1500, self.accept)
 
     def _err(self, e: str):
+        self._mark_finished()
+        if getattr(self, "_closing", False):
+            return
         self.bar.setVisible(False)
         self.status.setText(t("mrpack.error", e=e))
         from .core.task_center import get_task_center
         get_task_center().fail(getattr(self, "_task_id", ""), detail=str(e))
-        # round-40 P2-11：安装失败时移除刚创建的空实例（含空目录），
-        # 避免"脏实例"永久留在列表（各主流启动器均为成功后才注册）。
-        try:
-            inst = getattr(self, "_inst", None)
-            if inst is not None:
-                self.mgr.remove(inst.id)
-                import shutil
-                shutil.rmtree(inst.root, ignore_errors=True)
-                self._inst = None
-        except Exception:
-            pass
+        # round-40 P2-11 / round-260 批次3 #11：失败时彻底回滚空实例。
+        # #10 起 mgr.remove 是「移进回收站」，所以还要清回收站目录与索引，
+        # 否则失败的脏实例会挂在回收站里。
+        self._rollback(to_trash=False)
         self.cancel_btn.setText(t("common.close"))
         self.ok_btn.setEnabled(True)
         self.cancel_btn.setEnabled(True)

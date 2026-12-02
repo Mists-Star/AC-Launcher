@@ -870,7 +870,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "instances.delete_title": "删除实例",
         "instances.delete_confirm": "确定删除实例「{name}」？\n该实例的 .minecraft 目录也会被删除。",
         "instances.delete_path": "路径：{path}",
-        "instances.delete_warn": "此操作不可撤销 — 文件管理器也将无法恢复。",
+        "instances.delete_warn": "实例目录会一并移入启动器回收站，可在回收站恢复；清空回收站后才不可恢复。",
         "instances.delete_while_running": "该实例的游戏正在运行，请先关闭游戏再删除。\n边玩边删会损坏存档与配置。",
         "instances.delete_while_downloading": "该实例正在下载或安装内容，请等任务结束后再删除。\n边下载边删会留下半成品文件。",
         "instances.delete_partial": "实例已从列表移除，但有 {n} 个文件被占用、没能删掉，残骸留在：\n{path}\n请关闭占用程序后手动清理。",
@@ -1161,6 +1161,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "mrpack.error": "导入失败：{e}",
         "mrpack.bad_file": "无法读取该文件，请确认是有效的 .mrpack 文件。",
         "mrpack.choose_hint": "将创建新实例并安装全部内容（原版 + 加载器 + 模组）。",
+        "mrpack.close_while_installing": "整合包还在安装中，关闭窗口会取消安装并清除半成品实例。要继续关闭吗？",
+        "mrpack.close_and_cancel": "取消安装并关闭",
 
         # ---- mrpack export（round-184）----
         "export.title": "导出整合包",
@@ -3172,7 +3174,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "instances.delete_title": "Delete instance",
         "instances.delete_confirm": "Delete instance “{name}”?\nIts .minecraft folder will also be removed.",
         "instances.delete_path": "Path: {path}",
-        "instances.delete_warn": "This cannot be undone — the files are not recoverable from File Explorer.",
+        "instances.delete_warn": "The instance folder is moved to the launcher's Trash and can be restored there. Deletion is permanent only after emptying the Trash.",
         "instances.delete_while_running": "This instance is still running. Close the game before deleting it.\nDeleting while playing can corrupt saves and config.",
         "instances.delete_while_downloading": "This instance has a download or install in progress. Wait for it to finish before deleting.\nDeleting mid-download leaves half-written files behind.",
         "instances.delete_partial": "The instance was removed from the list, but {n} files were locked and could not be deleted. Leftovers remain at:\n{path}\nClose whatever is holding them and clean up manually.",
@@ -3463,6 +3465,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "mrpack.error": "Import failed: {e}",
         "mrpack.bad_file": "Could not read this file. Make sure it is a valid .mrpack.",
         "mrpack.choose_hint": "A new instance will be created with all contents installed (vanilla + loader + mods).",
+        "mrpack.close_while_installing": "The modpack is still installing. Closing will cancel it and remove the partial instance. Continue?",
+        "mrpack.close_and_cancel": "Cancel and close",
 
         # ---- mrpack export (round-184) ----
         "export.title": "Export modpack",

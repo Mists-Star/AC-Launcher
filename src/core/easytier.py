@@ -211,12 +211,10 @@ def start_node(network_name: str, network_secret: str,
     try:
         with _node_lock:
             # Stop any previous node first (one at a time is plenty for a launcher).
-            if _node_proc is not None and _node_proc.poll() is None:
-                _node_proc.terminate()
-                try:
-                    _node_proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    _node_proc.kill()
+            # round-260 批次3 #9：统一走 _terminate_proc，kill 后补二次 wait，
+            # 否则换大厅时旧节点成僵尸、虚拟 IP 被占。
+            if _node_proc is not None:
+                _terminate_proc(_node_proc)
             _node_proc = subprocess.Popen(
                 cmd,
                 stdout=subprocess.DEVNULL,
@@ -232,6 +230,37 @@ def start_node(network_name: str, network_secret: str,
     return {"ok": True, "ip": ip or "", "pid": _node_proc.pid}
 
 
+def _terminate_proc(proc: subprocess.Popen, timeout: float = 5.0) -> None:
+    """terminate → wait → kill → **二次 wait**（round-260 批次3 #9）。
+
+    原来两处（换大厅 / stop_node）都是 ``kill()`` 后直接结束，没有再 wait：
+    进程变僵尸直到父进程退出，而启动器用 ``os._exit`` 跳过 waitpid，于是
+    ``easytier-core.exe`` 残留、虚拟 IP 被占，下次同大厅起节点双 IP 冲突。
+    任何异常都吞掉 —— 退出路径上清理失败绝不能挡住退出。
+    """
+    try:
+        if proc.poll() is not None:
+            return
+        proc.terminate()
+        try:
+            proc.wait(timeout=timeout)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+        except Exception:  # noqa: BLE001
+            pass
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        proc.kill()
+    except Exception:  # noqa: BLE001
+        return
+    try:
+        proc.wait(timeout=timeout)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def is_running() -> bool:
     """当前是否有存活的节点进程（供联机窗口判断「关闭会不会断线」）。"""
     with _node_lock:
@@ -242,15 +271,8 @@ def stop_node() -> None:
     """Stop the currently running easytier node (if any)."""
     global _node_proc
     with _node_lock:
-        if _node_proc is not None and _node_proc.poll() is None:
-            try:
-                _node_proc.terminate()
-                _node_proc.wait(timeout=5)
-            except Exception:
-                try:
-                    _node_proc.kill()
-                except Exception:
-                    pass
+        if _node_proc is not None:
+            _terminate_proc(_node_proc)
         _node_proc = None
 
 
