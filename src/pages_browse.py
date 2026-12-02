@@ -1418,6 +1418,19 @@ class StorePage(QWidget):
         # 复用整合包那条 slim 进度条 + 速度标签。
         # round-140：合并源下按卡片归属分流（card.source 优先于页面源）
         src = (card or {}).get("source") or self._source
+        # round-260 批次1：每次下载独占一份元数据快照。此前 A/B 并发下载共用
+        # self._dl_meta/_dl_manifest，A 迟到完成时会用 B 的 slug/source 登记
+        # 来源。回调按闭包捕获自己那份快照，互不串台。
+        manifest: list[dict] = []
+        meta: dict = {
+            "inst": inst,
+            "slug": slug,
+            "project_id": project_id,
+            "title": (card or {}).get("title", "") or slug,
+            "source": "curseforge" if src == "curseforge" else "modrinth",
+        }
+        self._dl_manifest = manifest
+        self._dl_meta = meta
         if src == "curseforge":
             # round-222：三条并行通道（cfwidget_file / cfwidget_slug / keyed
             # project_id）收敛到 download_cf_card。此前它们只下本体，不解析
@@ -1428,40 +1441,26 @@ class StorePage(QWidget):
             mc = getattr(inst, "game_version", "") or ""
             ld = getattr(inst, "loader", "") or ""
             # round-192：CF 下载也回报 manifest，模组列表照样标「资源中心」
-            self._dl_manifest = []
-            self._dl_meta = {
-                "inst": inst,
-                "slug": slug,
-                "project_id": project_id,
-                "title": (card or {}).get("title", "") or slug,
-                "source": "curseforge",
-            }
             from .net_api import download_cf_card
             self._dworker = ProgressWorker(
                 download_cf_card, str(project_id or ""), slug, cf_file, dest,
                 mc_version=mc, loader=ld,
-                manifest_out=self._dl_manifest,
+                manifest_out=manifest,
                 inst=inst, with_deps=True)
         else:
             # round-37：传入实例的 MC 版本 + 加载器，让 Modrinth 过滤兼容版本
             # 并自动拉取 required 依赖树（download_mod_to 已支持依赖解析）
             # round-191：带回「下了哪些文件」，下载完成后登记模组来源
-            self._dl_manifest = []
-            self._dl_meta = {
-                "inst": inst,
-                "slug": slug,
-                "project_id": project_id,
-                "title": (card or {}).get("title", "") or slug,
-            }
             self._dworker = ProgressWorker(
                 download_mod_to, project_id, dest,
                 getattr(inst, "game_version", "") or "",
                 getattr(inst, "loader", "") or "",
-                manifest_out=self._dl_manifest,
+                manifest_out=manifest,
             )
         self._dworker.progress.connect(self._on_pack_progress)
         self._dworker.speed.connect(self._on_pack_speed)
-        self._dworker.finished.connect(self._on_mod_downloaded)
+        self._dworker.finished.connect(
+            lambda p, m=meta, mf=manifest: self._on_mod_downloaded(p, m, mf))
         self._dworker.error.connect(self._on_pack_error)
         self._dworker.cancelled.connect(self._on_pack_cancelled)
         self._dl_bar.setVisible(True)
@@ -1470,13 +1469,16 @@ class StorePage(QWidget):
         self._dl_speed.setText("")
         self._dworker.start()
 
-    def _on_mod_downloaded(self, p):
+    def _on_mod_downloaded(self, p, meta=None, manifest=None):
         self._dl_bar.setVisible(False)
         self._dl_speed.setVisible(False)
         self.status.setText(t("store.downloaded", file=os.path.basename(p)))
-        # round-191：登记来源（区分「资源中心下的」与「自己放进去的」）
-        meta = getattr(self, "_dl_meta", None) or {}
-        manifest = getattr(self, "_dl_manifest", None) or []
+        # round-260 批次1：优先用本 worker 捕获的快照；无参调用（老测试/外部
+        # 直接调用）继续回退到实例属性，保持兼容。
+        if meta is None:
+            meta = getattr(self, "_dl_meta", None) or {}
+        if manifest is None:
+            manifest = getattr(self, "_dl_manifest", None) or []
         inst = meta.get("inst")
         if inst is not None and manifest:
             try:
@@ -1496,8 +1498,12 @@ class StorePage(QWidget):
                 mod_sources.record(inst, entries)
             except Exception:  # noqa: BLE001 - 记录失败不影响下载结果
                 pass
-        self._dl_manifest = []
-        self._dl_meta = {}
+        # 只清「仍属于本次下载」的槽位：B 在途时 A 迟到完成，不能把 B 的
+        # 快照指针抹掉（下一轮 _download 本来就会新建一份）。
+        if getattr(self, "_dl_meta", None) is meta:
+            self._dl_meta = {}
+        if getattr(self, "_dl_manifest", None) is manifest:
+            self._dl_manifest = []
 
     # ---- modpack: download .mrpack / CF zip → install as a new instance ----
     def _on_detail_install_pack(self, payload: dict):

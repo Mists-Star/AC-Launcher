@@ -2404,6 +2404,13 @@ class InstancesPage(QWidget):
         """
         win = self.window()
         procs = getattr(win, "_game_procs", None) or {}
+        # round-260 批次1：删除正在下载/安装中的实例同样会边写边 rmtree。
+        dl = getattr(win, "_dl_workers", None) or {}
+        stopping = getattr(win, "_dl_stopping", None) or {}
+        if inst_id in dl or inst_id in stopping:
+            warn(self, t("instances.delete_title"),
+                 t("instances.delete_while_downloading"))
+            return True
         if inst_id not in procs:
             return False
         warn(self, t("instances.delete_title"),

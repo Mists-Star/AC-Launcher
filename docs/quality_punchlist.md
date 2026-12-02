@@ -1948,10 +1948,10 @@ P2-14（具名崩溃规则表）。前两项必须有真实 HMCL / Prism 实例�
 
 | # | 文件:行号 | 改法 | 验收判据（写进新测试） |
 |---|---|---|---|
-| 1 | `src/store_detail.py:824` `_fetch_page`、`:1083` `_on_compat_toggle` | 效仿 `_deps_gen`：加 `_versions_gen`，每次发版本请求 +1；`_on_ok` 里 `g != _versions_gen` 直接丢；append 分支也要带 gen | 慢网 mock：请求 A 在途 → 切兼容发 B → A 迟到 → 断言列表只含 B 的数据、无重复行 |
-| 2 | `src/pages_browse.py:1390` `_download` / `:1473` `_on_mod_downloaded` | `_dl_meta`/`_dl_manifest` 改成 per-worker 快照，用闭包默认值 `g=gen` 传入回调；回调只认当前 gen | 连下 A/B，A 迟到 → 断言来源 record 到 A 的实例而非 B |
-| 3 | `src/downloader.py:111` `shutdown` / `:145` `shutdown_default_queue` | 在途任务也要置 `cancelled`：`w.requestInterruption()` + 遍历 `_active` 字典把对应 task 标记取消；`cancel=lambda` 里同时查 `w.isInterruptionRequested()` | 大文件在途调 shutdown → 断言 chunk 边界停、不落盘、不发 `finished_one` |
-| 4 | `src/pages_instances.py:2399` `_guard_running` | 除 `_game_procs` 外加查 `MainWindow._dl_workers`；下载中删除要显式拦截并提示 | 下载在途点删除 → 断言被拦、实例目录还在、任务中心无幽灵任务 |
+| ✅ 1 | `src/store_detail.py:824` `_fetch_page`、`:1083` `_on_compat_toggle` | 效仿 `_deps_gen`：加 `_versions_gen`，每次发版本请求 +1；`_on_ok` 里 `g != _versions_gen` 直接丢；append 分支也要带 gen | 慢网 mock：请求 A 在途 → 切兼容发 B → A 迟到 → 断言列表只含 B 的数据、无重复行 |
+| ✅ 2 | `src/pages_browse.py:1390` `_download` / `:1473` `_on_mod_downloaded` | `_dl_meta`/`_dl_manifest` 改成 per-worker 快照，用闭包默认值 `g=gen` 传入回调；回调只认当前 gen | 连下 A/B，A 迟到 → 断言来源 record 到 A 的实例而非 B |
+| ✅ 3 | `src/downloader.py:111` `shutdown` / `:145` `shutdown_default_queue` | 在途任务也要置 `cancelled`：`w.requestInterruption()` + 遍历 `_active` 字典把对应 task 标记取消；`cancel=lambda` 里同时查 `w.isInterruptionRequested()` | 大文件在途调 shutdown → 断言 chunk 边界停、不落盘、不发 `finished_one` |
+| ✅ 4 | `src/pages_instances.py:2399` `_guard_running` | 除 `_game_procs` 外加查 `MainWindow._dl_workers`；下载中删除要显式拦截并提示 | 下载在途点删除 → 断言被拦、实例目录还在、任务中心无幽灵任务 |
 
 护栏：`store_detail` 已有 `_rebuild_gen`/`_deps_gen`，别重名；`pages_browse` 的 `_swr_key`/`_partial_keys` 已有 gen+key 联合判据，新 guard 要沿用同类写法。
 
@@ -1987,3 +1987,130 @@ P2-14（具名崩溃规则表）。前两项必须有真实 HMCL / Prism 实例�
 
 ### 开工口令
 下次直接说「按 punchlist 三十六，从批次 1 开始」，我会先读本节 + 跑门禁，再逐批落地。
+
+## 三十七、老账交叉核对：遗漏与复发（2026-12-01 晚，用户问「以前有没有遗漏的任务与修复」+「注意看看老账里有没有复发的」）
+
+> 把 36 节里所有「未修/遗留/待办/明确不做」条目抽出来，逐条去 `CHANGELOG.md`
+> 按 **round 号**（不是行号，CHANGELOG 非严格单调）查后续是否修过；再用物理探针
+> 回验「修过之后是否又坏」。结论：**没有修了又坏的复发**；但有 14 组「已修但
+> 老节没勾」和一批「承诺过从没修」的真遗漏，另抓到 1 处探针实测的新残留。
+
+### A. 复发检查（🔴 0 处 / 🟢 5 个高风险点全在）
+
+物理探针（offscreen + venv）逐项回验 round-258/259 的关键修复，**源码在位、行为正确**：
+
+| 点 | 原 round | 探针结果 |
+|---|---|---|
+| 壁纸 `_page_active` 双守卫（`wallpaper.py:502/1135`、`main_window.py:4889`） | 259 | 非首页退出游戏不唤醒 / 首页退出恢复 / 启动暂停 —— 全 OK |
+| 主题包 `set_theme_mode` 重套 override（`theme.py:284-292`） | 259 | 切明暗后 `bg_app=#010203` 仍在，无递归 —— OK |
+| 设置「取消」走 discard（`main_window.py:4550/5021`、`settings_dialog.py:3123`） | 259 | topmost/opacity 回滚，磁盘配置还原 —— OK |
+| 17 处 `setParent(None)` detach（round-258，商店 reset 刻意回退 1 处） | 258 | Qt 运行时 `parent()` 为 None，商店那处按设计不复发 |
+| `test_round218` 两套几何敏感 | 115/258 | 30/0 + 24/0 全过 |
+
+**门禁噪音说明**：本轮全量 regress 第一次出现 **74 通过 / 35 失败**（基线 34），
+新增项是 `版本库筛选/加载更多/切页残留（round-256）`，日志显示
+`This plugin does not support propagateSizeHints()`（离屏 teardown）。
+单独跑 `tests/test_round256_versions_filter.py` **连跑 3 次均 22/22 全过** →
+**属 §四 已登记的离屏 teardown 噪音，不是 round-256 复发**。别把它当新回归去修。
+
+### B. 🟡 新发现（本轮探针实测，前 36 节都没抓到）
+
+**✅ 已修（round-260 批次1）`src/fix_feedback.py:26-32` `_TONE_COLOR` 是 import 期主题快照。**
+
+```python
+from .theme import COLORS
+_TONE_COLOR = {
+    "info": COLORS.get("text_sub", "#6B7280"),   # ← import 期读值冻结
+    "ok": "#16A34A", "warn": "#F59E0B", "busy": "#2563EB",  # ← 硬编码
+}
+```
+
+round-258 判定「COLORS from-import 37 处全安全」是因为 dict 原地 update；
+**这里不是 from-import 引用，是把值读进模块级 dict 冻结**，披着安全外衣的真快照。
+探针：切主题后 `COLORS["text_sub"]` `#4B5563→#9CA3B0`，`_TONE_COLOR["info"]` 不变。
+影响：反馈条 info/ok/warn/busy 四色换肤后脱节（视觉，不崩）。
+→ 改法：运行时读 `COLORS.get(...)` 或接到 `theme._notify_theme_change` 刷新。
+→ **建议并入施工图批次 1**（低风险，1 处），但**别再一刀切批量改**。
+
+### C. 「已修但老节没勾」14 组（防下次照老节重做）
+
+| 老节 | 内容 | 实际修于 |
+|---|---|---|
+| §六 启动/导入 | cwd/log4j/补库 sha1、jar 名猜 loader、accounts 原子写 | round-226 / 249 / 211 |
+| §六 authlib | `.version` 旁路免校验 | round-213 |
+| §八 CF required 依赖树 | 递归 + 三通道 + fail-fast | round-220 / 222 / 226 |
+| §十二 Java 25 缓存 | `invalidate_scan_cache()` | round-216 |
+| §十三 IA 假护栏 | 4→8 页、29→41 条 | round-211（§十四已记） |
+| §十六 16.5.1 五条 P0 | 备份事务/分片 200/升级备份/设置导入/G1GC+ZGC | round-210（§十七已逐条 ✅） |
+| §十六 client_id / ModRow / DPAPI / log_mask / 敏感键 / README / rmtree | 各项 | round-210 / 211 / 228 |
+| §五 P1 #2/#6/#7 | 补库基准 / ProgressWorker 终态 / onboarding 提交 | round-211（§十八已 ✅） |
+| §十七「第 3/5/6 批未动」 | 当日快照，round-211 已做大部分 | round-211 |
+| §二十 aclive 鉴权 | 已修 | round-215 |
+
+### D. 真遗漏（承诺过从没修）—— 与施工图的关系
+
+施工图 §三十六 13 项是 round-259 未修交叉 bug 的排期，其中 **6 项与更早老节重复**，
+修时合并，别做两遍：
+
+| 施工图 # | 更早出处 | 备注 |
+|---|---|---|
+| 3 `downloader.shutdown` 在途 | §十六 16.5.3 | 沉睡 50+ 轮 |
+| 4 删下载中实例 | §十六 + round-228 已加 `_game_procs` 拦截 | 是扩展不是从零做 |
+| 8 首页卡 retheme | §三十四「约 40 处内联 COLORS」 | #8 是其中一例，建议整体方案一起做 |
+| 9 easytier 退出 | §十九 19.2 #13（round-216 只改节点绑窗生命周期） | 同模块不同切面 |
+| 12 CF/zip 导入失败 | §十六 16.5.3 | 沉睡 50+ 轮 |
+| 13 切语言丢草稿 | §五 / §十六 / §二十八 配置快照家族 | 与 `core/config.py` 收敛同根因 |
+
+**施工图还没覆盖的老账（建议排批次 5，等批次 1-3 完成再动）**：
+
+- §五历史 P0/P1：Java 四套判据统一、补库失败记成功、`needs_convert` 死字段
+  （`launch.py` 零消费、`instance_rebuild.py:219` 仍无条件清）、`_prepare_natives`
+  不传 `on_repair`（`launch.py:1142`）、4 份 cfg 快照 merge-on-write、整合包失败只 print。
+- §十三弹窗收敛 4 处（自动崩溃分析仍窗口壳、版本页安装弹窗、设置页里诊断、
+  `crash_dialog._fix_java` 回退弹窗）+ P2 毛刺（toast 被吞、`scan_dialog` WindowModal、
+  设备码登录失败静默 + `wait(6000)`）。
+- §十六 10+ 条：dl_gate 锁泄漏、loader_swap 半成品、mrpack 备份不还原、
+  `_resume_mll_download` 零校验、`-Xms/-Xmx` 冲突、pcl2 切语言顶栏覆盖、
+  首页 `set_current()` 不发信号、`_record_pack_sources` slug 恒空、mod_updater 三种错。
+- §三十二 5 条专项：mll 只合一次继承、Prism `patches`、Java 深扫取消、
+  Qt 翻译写死 zh_CN、具名崩溃规则表（都要真实样本/专项，别打包前顺手改）。
+- §三十三/三十四卡顿 9 项：5 处 `QThread.wait(1500~6000)`（最坏 12s）、
+  schematic 百万格逐格 `QColor`、`task_panel` 600ms 重建 40 行、清缓存 `os.walk`、
+  `pages_browse` 搜索后 60 卡重建（无 revision 守卫）。
+
+### E. 确认不动 / 别误修
+
+真机验收两项（§三，AI 做不了）、teardown 退出码/account 模态/offscreen tofu（§四）、
+CF `_seen` 按 project_id 去重、`.part` 策略不统一、启动前只提示不拦截、
+`diagnostics.repair_all` 不并模组域（§八刻意保留）、P1-12「退出留孤儿游戏进程」
+是**产品承诺不是 bug**（§三十二已纠正）、施工图 §三十五「确认安全」清单。
+
+### 验证
+
+全量 regress 连跑两遍：第一遍 **74 通过 / 35 失败**（新增 round-256 FAIL），
+第二遍 **75 通过 / 34 失败**（round-256 变 OK，换另一个测试 FAIL）——
+失败项在测试间**漂移**，证实是离屏 teardown 噪音；`test_round256` 单独连跑 3×22/22。
+`test_round256` 22/22、`round-218` 两套 30/0+24/0、`round-259` 25/25；
+物理探针 5 项关键修复全在；关键回归无 xfail/宽松化（唯一 skip 是 `test_build_trim`
+的过期构建路径，与老 bug 无关）。
+
+## 三十八、round-260 批次 1 施工记录（2026-12-02，用户「开干」）
+
+> 范围：§三十六批次 1 四项 + §三十七 B 新发现的 `_TONE_COLOR`，共 5 项。
+> 全部为加守卫/改读值时机，**不碰布局几何**（避开 round-218 `ElidedLabel` 误伤）。
+
+| # | 文件 | 实际改动 | 物理判据 |
+|---|---|---|---|
+| 1 | `src/store_detail.py` | `__init__` 加 `_versions_gen=0`；`_fetch_page` 开头 +1；`_on_ok/_on_err` 闭包默认参数 `g=gen`，`g != _versions_gen` 直接 return | 连发两次请求，先回新再回旧 → 列表只含新数据、`_on_versions_ready` 只触发一次 |
+| 2 | `src/pages_browse.py` | `_download` 为每次下载新建 `meta/manifest` 快照并写回槽位；`finished` lambda 默认值捕获；`_on_mod_downloaded(p, meta=None, manifest=None)`；清理槽位用 `is` 判据，只清本次下载自己的 | A 迟到完成后 `mod_sources.record` 用 A 的 slug/source，且 B 在途快照不被清空 |
+| 3 | `src/downloader.py` | `_QueueWorker` 加 `_active` + `_active_lock` + `cancel_active()`；`run` 登记/清退在途任务；`cancel` lambda 同时看 `t.cancelled or w.isInterruptionRequested()`；`shutdown` 逐个 worker `requestInterruption()` + `cancel_active()` | `cancel_active()` 置位在途 task；源码判据确认 shutdown 调用与中断请求判据 |
+| 4 | `src/pages_instances.py` / `src/i18n.py` | `_guard_running` 除 `_game_procs` 外查 `_dl_workers` + `_dl_stopping`；补 `instances.delete_while_downloading` 中英键 | 下载中/停止收尾中删除被拦且文案含「下载」；无任务不误拦 |
+| 5 | `src/fix_feedback.py` | 删模块级 `_TONE_COLOR`；改 `_tone_color()` 每次现取 `COLORS`；`_LIVE_BARS = WeakSet()` + 单个 `on_theme_change` 监听重刷现存条 | 切明暗后 `_tone_color("info")` 跟着 `COLORS["text_sub"]` 变，现存 bar 的 styleSheet 也变，固定语义色不变 |
+
+**验证**：新增 `tests/test_round260_batch1.py`（25 项，含 5 组物理探针），已注册 `regress.py`。
+单独跑 **25 PASS / 0 FAIL**；开工前基线全量 regress **75 通过 / 34 历史噪音**，
+改后 **76 通过 / 34 失败**，新增项 OK，失败集合与基线逐项 diff 完全一致
+（无新回归）。`git diff --check` 通过；本批不碰布局，`test_round218` 未受影响。
+
+**未动、留后续批次**：§三十六批次 2（账号/皮肤/修复一致性）、批次 3（事务/生命周期）、
+批次 4（收口），以及 §三十七 D 列的「施工图没覆盖的老账」（建议批次 5）。

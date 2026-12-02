@@ -284,6 +284,7 @@ class StoreDetailPanel(QWidget):
         self._instances = list(instances) if instances is not None else []
         self._subdir = subdir
         self._versions: list[dict] = []      # 已分页累积的全量版本
+        self._versions_gen = 0                # round-260：分页请求代次，丢弃迟到结果
         self._deps: list[dict] = []          # round-193：推荐版本的前置清单
         self._workers: list = []
         self._img = get_image_loader()
@@ -822,6 +823,11 @@ class StoreDetailPanel(QWidget):
         self._fetch_page(offset=self._offset, append=True)
 
     def _fetch_page(self, offset: int, append: bool):
+        # round-260 批次1：切「只看兼容」会重发首页请求，旧 Worker 可能在
+        # 新请求之后才回来。每次发请求递增代次，回调只认当前代次的结果，
+        # 防止旧响应覆盖新筛选后的版本列表 / 游标 / has_more。
+        self._versions_gen += 1
+        gen = self._versions_gen
         if offset == 0 and not append:
             hit = _cache_read(_VERSION_CACHE, self._ck)
             if hit is not None:
@@ -852,7 +858,9 @@ class StoreDetailPanel(QWidget):
             w = Worker(_modrinth_versions, self._card.get("project_id", ""),
                        mc_f, ld_f, PAGE_SIZE, offset)
 
-        def _on_ok(page: list):
+        def _on_ok(page: list, g: int = gen):
+            if g != self._versions_gen:
+                return  # 迟到响应：新请求已发出，丢弃旧结果
             self.more_btn.setEnabled(True)
             page = page if isinstance(page, list) else []
             self._has_more = len(page) >= PAGE_SIZE
@@ -866,7 +874,9 @@ class StoreDetailPanel(QWidget):
                 _cache_write(_VERSION_CACHE, self._ck, list(page))
             self._on_versions_ready(appending=append)
 
-        def _on_err(e):
+        def _on_err(e, g: int = gen):
+            if g != self._versions_gen:
+                return  # 迟到错误：别覆盖新请求的加载态/提示
             self.more_btn.setEnabled(True)
             self.versions_lbl.setText(t("store.detail_ver_err", e=e))
             if not self._versions:

@@ -8,6 +8,37 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-260 批次 1（2026-12-02）— 竞态四连 + 主题快照残留
+
+按 `docs/quality_punchlist.md` §三十六批次 1 施工，并入 §三十七 B 新发现的
+`_TONE_COLOR` 快照残留。全部是加守卫 / 改读值时机，不碰布局几何。
+
+### 修掉的（P1 竞态 × 4 + P2 视觉）
+* **P1 版本分页串台**（`store_detail.py`）：切「只看兼容」会重发首页请求，
+  旧 Worker 迟到会把旧筛选结果写回列表 / 游标 / `has_more`。加 `_versions_gen`，
+  `_on_ok` 与 `_on_err` 都按 `g != _versions_gen` 丢弃迟到结果。
+* **P1 下载来源串台**（`pages_browse.py`）：`_dl_meta`/`_dl_manifest` 是共享槽位，
+  A/B 并发下载时 A 迟到会用 B 的 slug/source 登记。改为每次下载独占快照，
+  `finished` 回调用闭包默认值捕获；完成清理用 `is` 判据，只清属于本次的槽位。
+* **P1 下载队列 shutdown 漏在途**（`downloader.py`）：旧实现只扫 `queue.queue`，
+  已取出的在途任务拿不到 `cancelled`，关窗要等大文件自然下完。
+  `_QueueWorker` 加 `_active`/锁/`cancel_active()`，`shutdown` 同时
+  `requestInterruption()` + 置位在途任务；`cancel` 判据也认线程中断请求。
+* **P1 删下载中实例**（`pages_instances.py`）：`_guard_running` 除 `_game_procs`
+  外增查 `_dl_workers` 和 `_dl_stopping`，下载/安装/停止收尾期间删除直接拦下并
+  提示；补 `instances.delete_while_downloading` 中英文案。
+* **P2 主题快照残留**（`fix_feedback.py`）：模块级 `_TONE_COLOR.info` 在 import
+  期冻结 `COLORS["text_sub"]`，换肤后不跟随。改 `_tone_color()` 运行时现取，
+  `_LIVE_BARS` 弱引用集合 + 单个主题监听重刷仍在显示的反馈条。
+
+### 🔍 验证
+* 新增 `tests/test_round260_batch1.py`（25 项，含 5 组物理探针），注册 `regress.py`；
+  单独跑 **25 PASS / 0 FAIL**。
+* 开工前全量 regress 基线 **75 通过 / 34 历史噪音**；改后 **76 通过 / 34 失败**，
+  **失败集合与基线逐项 diff 完全一致**（`NameError: pytest` 等既存噪音 +
+  3 条 `text_on_accent` KeyError），新增 `round-260 批次1` 一项 OK。
+* 本批不碰布局，`test_round218` 几何敏感断言未被触碰。
+
 ## round-254（2026-11-25）— 动画系统生命周期：用几次后「全失效」的根因
 
 用户反馈「effect 块经常动画失效」。探针实测**效果函数本身没坏**（round-202/238

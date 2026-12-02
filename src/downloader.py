@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import queue as _queue
+import threading
 
 from PySide6.QtCore import QObject, Signal
 
@@ -48,6 +49,15 @@ class _QueueWorker(TrackedThread):
     def __init__(self, q: _queue.Queue):
         super().__init__()
         self._q = q
+        # round-260 批次1：在途任务不在 queue.queue 里，光扫队列取消不到。
+        self._active: list[DownloadTask] = []
+        self._active_lock = threading.Lock()
+
+    def cancel_active(self) -> None:
+        """置位所有正在下载的任务，让 chunk 边界的 cancel 回调尽快中断。"""
+        with self._active_lock:
+            for t in list(self._active):
+                t.cancelled = True
 
     def run(self) -> None:
         from .net_api import download_file
@@ -56,6 +66,8 @@ class _QueueWorker(TrackedThread):
             if task is None:  # 关闭信号
                 self._q.task_done()
                 break
+            with self._active_lock:
+                self._active.append(task)
             try:
                 def _prog(sofar: int, total: int, _t=task):
                     self.progressed.emit(_t, sofar, total)
@@ -64,7 +76,9 @@ class _QueueWorker(TrackedThread):
                     task.url, task.dest,
                     headers=task.headers or None,
                     progress=_prog if task.progress else None,
-                    cancel=lambda t=task: t.cancelled,  # round-40 P2-10
+                    # round-260：线程被 requestInterruption 也要能中断在途下载
+                    cancel=lambda t=task, w=self: (
+                        t.cancelled or w.isInterruptionRequested()),
                 )
                 if not task.cancelled:
                     self.finished_one.emit(task, dest)
@@ -72,6 +86,9 @@ class _QueueWorker(TrackedThread):
                 if not task.cancelled:
                     self.failed_one.emit(task, str(e))
             finally:
+                with self._active_lock:
+                    if task in self._active:
+                        self._active.remove(task)
                 self._q.task_done()
 
 
@@ -123,6 +140,7 @@ class DownloadQueue(QObject):
                 task.cancelled = True
         for w in self._workers:
             w.requestInterruption()
+            w.cancel_active()  # round-260：在途任务也要 cancel，不能只扫队列
         for _ in self._workers:
             self._q.put(None)
         for w in self._workers:

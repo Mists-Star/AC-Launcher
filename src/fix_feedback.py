@@ -19,18 +19,42 @@ call :func:`report`. Never blocking, never hidden behind a window.
 """
 from __future__ import annotations
 
+import weakref
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel
 
 from .i18n import t
-from .theme import COLORS
+from .theme import COLORS, on_theme_change
 
-_TONE_COLOR = {
-    "info": COLORS.get("text_sub", "#6B7280"),
+# round-260：旧实现在 import 期把 COLORS["text_sub"] 读进模块级 dict，
+# 切主题后 COLORS 原地更新但这里冻结着旧值 → 反馈条 info 色不跟随主题。
+_FIXED_TONE = {
     "ok": "#16A34A",
     "warn": "#F59E0B",
     "busy": "#2563EB",
 }
+_LIVE_BARS = weakref.WeakSet()
+
+
+def _tone_color(tone: str) -> str:
+    """每次现取当前主题色；info 跟随 text_sub，其余为固定语义色。"""
+    return _FIXED_TONE.get(tone, COLORS.get("text_sub", "#6B7280"))
+
+
+def _on_theme_changed() -> None:
+    """主题切换后重刷还在显示的反馈条（弱引用，不延长控件寿命）。"""
+    for bar in list(_LIVE_BARS):
+        try:
+            bar._apply_tone(bar._tone)
+        except Exception:  # noqa: BLE001 - 控件已销毁时忽略
+            pass
+
+
+try:
+    on_theme_change(_on_theme_changed)
+except Exception:  # noqa: BLE001 - 主题通知不可用时退化为仅新建时刷新
+    pass
 
 
 class FeedbackBar(QLabel):
@@ -41,10 +65,13 @@ class FeedbackBar(QLabel):
         self.setWordWrap(True)
         self.setTextFormat(Qt.PlainText)
         self.setVisible(False)
-        self._apply_tone("info")
+        self._tone = "info"
+        _LIVE_BARS.add(self)
+        self._apply_tone(self._tone)
 
     def _apply_tone(self, tone: str) -> None:
-        accent = _TONE_COLOR.get(tone, _TONE_COLOR["info"])
+        self._tone = tone
+        accent = _tone_color(tone)
         self.setStyleSheet(
             "background:%s;border:1px solid %s;border-left:3px solid %s;"
             "border-radius:8px;padding:8px 10px;font-size:12px;color:%s;"

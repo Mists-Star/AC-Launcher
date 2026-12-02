@@ -148,6 +148,8 @@ SUITES = [
      "test_round258_exhaustive.py", "script"),
     ("功能交叉组合 bug（round-259）",
      "test_round259_cross_feature.py", "script"),
+    ("竞态四连与主题快照（round-260 批次1）",
+     "test_round260_batch1.py", "script"),
 ]
 SHOTS = "shots_all.py"
 
