@@ -442,6 +442,17 @@ class SkinManager:
             self._active_cape[account_id] = cape_id
         self._save()
 
+    def forget_account(self, account_id: str) -> None:
+        """round-260 批次2：账号被删时清掉该账号的皮肤/披风归属。
+
+        皮肤库本体不删（别的账号可能还在用），只移除 ``active`` /
+        ``active_cape`` 里的键。一次原子写，避免连续两次 set_active 写盘。
+        """
+        had_skin = self._active.pop(account_id, None) is not None
+        had_cape = self._active_cape.pop(account_id, None) is not None
+        if had_skin or had_cape:
+            self._save()
+
     def remove_cape(self, cape_id: str) -> None:
         c = self._capes.pop(cape_id, None)
         if c:

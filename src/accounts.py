@@ -175,6 +175,14 @@ class AccountsManager:
         if self._current == account_id:
             self._current = next(iter(self._accounts), None)
         self._save()
+        # round-260 批次2：旧实现只删 accounts.json，skins.json 的
+        # active[acc_id]/active_cape[acc_id] 留着。同 UUID 重新登录会继承
+        # 已删账号的皮肤/披风。走皮肤库的公开方法清归属，一次原子写。
+        try:
+            from .skins import manager as _skins_manager
+            _skins_manager().forget_account(account_id)
+        except Exception:  # noqa: BLE001 - 皮肤库异常不影响账号删除
+            pass
 
     # ---- silent refresh (round-34, P1-5) ----
     def refresh_current_silently(self) -> bool:

@@ -224,6 +224,7 @@ class _InstanceCard(LightTrailCard):
             strength=0.5, speed=0.7,
         )
         self._inst = inst
+        self._is_current = bool(is_current)
         self._on_select_cb = on_select
         self._on_play_cb = on_play
         self._on_health_cb = on_health
@@ -252,6 +253,7 @@ class _InstanceCard(LightTrailCard):
             star = QLabel("★")
             star.setStyleSheet("color:%s;font-size:13px;" % COLORS["accent"])
             star.setToolTip(t("inst.favorite"))
+            self._star_lbl = star
             top.addWidget(star)
         src = getattr(inst, "launcher", "AC") or "AC"
         if src != "AC":
@@ -273,6 +275,8 @@ class _InstanceCard(LightTrailCard):
             _ci.setFixedSize(12, 12)
             _ct = QLabel(t("home.current"))
             _ct.setStyleSheet(f"color:{accent_text()}; font-size:10px; font-weight:600;")
+            self._cur_icon = _ci
+            self._cur_label = _ct
             _cl.addWidget(_ci)
             _cl.addWidget(_ct)
             top.addWidget(_cur)
@@ -315,6 +319,7 @@ class _InstanceCard(LightTrailCard):
             f"QPushButton:hover {{ background: {_C2['bg_hover']}; border-color: {_C2['accent']}; }}"
         )
         health_btn.clicked.connect(lambda *a: self._emit_health())
+        self._health_btn = health_btn
         bot.addWidget(health_btn)
 
         play_btn = QPushButton()
@@ -335,8 +340,46 @@ class _InstanceCard(LightTrailCard):
             f"QPushButton:hover {{ background: {_C['accent_hover']}; }}"
         )
         play_btn.clicked.connect(lambda *a: self._emit_play())
+        self._play_btn = play_btn
         bot.addWidget(play_btn)
         vl.addLayout(bot)
+
+    def retheme(self):
+        """round-260 批次2：换肤后刷新构造期写死的内联色。
+
+        只改颜色 / 描边 / 同尺寸图标，不改变任何布局几何（round-218 的
+        ElidedLabel 对同步构建期几何敏感，绝不能在这里重建控件）。
+        """
+        from .ui_kit import accent_text, state_pix
+        self.set_border(COLORS["accent"] if self._is_current
+                        else COLORS["border"], 2 if self._is_current else 1)
+        star = getattr(self, "_star_lbl", None)
+        if star is not None:
+            star.setStyleSheet("color:%s;font-size:13px;" % COLORS["accent"])
+        ci = getattr(self, "_cur_icon", None)
+        if ci is not None:
+            ci.setPixmap(state_pix("running", accent_text(), 11))
+        ct = getattr(self, "_cur_label", None)
+        if ct is not None:
+            ct.setStyleSheet(
+                f"color:{accent_text()}; font-size:10px; font-weight:600;")
+        hb = getattr(self, "_health_btn", None)
+        if hb is not None:
+            hb.setStyleSheet(
+                f"QPushButton {{ background: {COLORS['bg_card']}; "
+                f"color: {COLORS['text_main']}; "
+                f"border: 1px solid {COLORS['border']}; "
+                f"border-radius: 9px; padding: 0; }}"
+                f"QPushButton:hover {{ background: {COLORS['bg_hover']}; "
+                f"border-color: {COLORS['accent']}; }}")
+        pb = getattr(self, "_play_btn", None)
+        if pb is not None:
+            pb.setStyleSheet(
+                f"QPushButton {{ background: {COLORS['accent']}; "
+                f"color: {COLORS['text_on_accent']}; "
+                f"border: none; border-radius: 10px; padding: 0; "
+                f"font-weight: 600; }}"
+                f"QPushButton:hover {{ background: {COLORS['accent_hover']}; }}")
 
     def _emit_play(self):
         self._on_play_cb(self._inst.id)
@@ -4963,6 +5006,17 @@ class MainWindow(QMainWindow):
                 home._refresh_overlay_style()
             except Exception:  # noqa: BLE001 - 样式刷新失败不该阻断换肤
                 pass
+        # round-260 批次2：首页卡片边框/星标/按钮是构造期内联色，不吃全局
+        # QSS。逐个 retheme 只改颜色，不重建布局。
+        lay = getattr(self, "inst_grid_lay", None)
+        if lay is not None:
+            try:
+                for i in range(lay.count()):
+                    w = lay.itemAt(i).widget()
+                    if isinstance(w, _InstanceCard):
+                        w.retheme()
+            except Exception:  # noqa: BLE001 - 卡片换肤失败不该阻断换肤
+                pass
 
     def _veil_snapshot(self):
         """把当前窗口画成一张图盖在最上层（约 8ms），供交叉淡出用。"""
@@ -5209,17 +5263,19 @@ class MainWindow(QMainWindow):
     def _open_skin_library(self):
         """Open the skin library for the current (or none) account."""
         from .skin_dialog import SkinDialog
-        SkinDialog(
+        dlg = SkinDialog(
             self,
             self.current_account["id"] if self.current_account else None,
-        ).exec()
-        # The dialog may have changed the active skin / cape — repaint the
-        # top-bar avatar and the home character card immediately.
-        self._refresh_account_avatar()
-        try:
-            self.home._refresh_character()
-        except Exception:
-            pass
+        )
+        dlg.exec()
+        # round-260 批次2：弹窗内的删除/设当前已经即时通知过主窗，
+        # 这里只在没通知过时补刷，避免模态路径重复刷头像和角色卡。
+        if not getattr(dlg, "_parent_notified", False):
+            self._refresh_account_avatar()
+            try:
+                self.home._refresh_character()
+            except Exception:
+                pass
 
     def _build_account_menu(self):
         """Populate the account dropdown with saved identities + add/remove."""

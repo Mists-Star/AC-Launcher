@@ -137,6 +137,9 @@ class SkinDialog(QDialog):
         self.resize(760, max(560, min(880, _avail - 80)))
         self._account_id = account_id
         self._skins = skin_manager()
+        # round-260 批次2：记录是否已经通知过主窗刷新，模态路径关窗后
+        # 不再重复刷一遍头像/角色卡（非模态路径靠即时通知）。
+        self._parent_notified = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -503,6 +506,7 @@ class SkinDialog(QDialog):
         if callable(fn):
             try:
                 fn()
+                self._parent_notified = True
             except Exception:
                 pass
 
@@ -586,6 +590,7 @@ class SkinDialog(QDialog):
         if self._account_id:
             self._skins.set_active(self._account_id, skin_id)
         self._rebuild()
+        self._notify_parent()
 
     def _rename(self, skin_id: str, old: str):
         new, ok = text_input(self, t("skin.rename"), t("skin.rename_ph"),
@@ -602,6 +607,7 @@ class SkinDialog(QDialog):
             return
         self._skins.remove(skin_id)
         self._rebuild()
+        self._notify_parent()
 
     def _import(self):
         path = pick_files(

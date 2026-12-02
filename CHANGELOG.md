@@ -8,6 +8,35 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-260 批次 2（2026-12-02）— 账号/皮肤/修复的一致性
+
+按 `docs/quality_punchlist.md` §三十六批次 2 施工。改前按要求备份
+`main_window.py`（`_InstanceCard` 是 UI 改动），单独跑 round-218 两套几何敏感回归。
+
+### 修掉的（P1 一致性 × 4）
+* **P1 删账号不清皮肤归属**（`accounts.py` / `skins.py`）：删账号只动
+  `accounts.json`，`skins.json` 的 `active[acc_id]` / `active_cape[acc_id]` 留着，
+  同 UUID 重登会继承旧皮肤/披风。给 `SkinManager` 加公开 `forget_account()`，
+  一次原子清两项并落盘；`AccountsManager.remove()` 调用它，皮肤库异常不影响删号。
+* **P1 皮肤窗非模态路径不刷新**（`skin_dialog.py` / `main_window.py`）：
+  `_set_active` / `_delete` 后补 `_notify_parent()`；主窗模态路径用
+  `_parent_notified` 标记去重，关窗后不再重复刷头像和角色卡。
+* **P1 自动修复来源丢失 + 与删 jar 互相覆盖**（`core/mod_repair.py`）：
+  `download_mod_to()` 补 `manifest_out` 登记来源；登记前复检磁盘，玩家在修复
+  期间删掉的同名 jar 既不写回 `mod_sources`、也不报「已补装」，不再留下幽灵条目。
+* **P1 首页卡换肤不变色**（`main_window.py`）：`_InstanceCard` 的边框 / 星标 /
+  当前标签 / 体检钮 / 播放钮是构造期内联色，不吃全局 QSS。加 `retheme()`
+  由 `_retheme_apply` 末尾逐卡调用，只改颜色不动布局几何。
+
+### 🔍 验证
+* 新增 `tests/test_round260_batch2.py`（27 项，含 4 组物理探针），注册 `regress.py`；
+  单独跑 **27 PASS / 0 FAIL**（含 `sizeHint()` 前后一致，几何零变化）。
+* 几何敏感回归：`test_round218_long_title_overflow` 24/0、
+  `test_round218_crash_and_filter` 30/0 全过；`test_round224` 命中已知
+  `NameError: pytest` 噪音（属基线 34 项）。
+* 全量 regress：开工 **76 通过 / 34 历史噪音** → 改后 **77 通过 / 34 失败**，
+  新增项 OK，**失败集合与基线逐项 diff 完全一致**，无新回归。
+
 ## round-260 批次 1（2026-12-02）— 竞态四连 + 主题快照残留
 
 按 `docs/quality_punchlist.md` §三十六批次 1 施工，并入 §三十七 B 新发现的

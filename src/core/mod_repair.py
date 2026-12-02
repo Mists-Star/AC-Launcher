@@ -164,8 +164,33 @@ def repair_missing(inst, missing_ids: list[str] | None = None,
         if callback:
             callback("下载依赖：%s …" % (target.get("title") or dep))
         try:
-            path = download_mod_to(target["project_id"], mods_dir, mc, loader)
-            result["downloaded"].append(os.path.basename(path))
+            # round-260 批次2：manifest 让 Mods 页能把自动补装的 jar 标成
+            # 「资源中心」（此前不传 → 与玩家手动放入的混淆）。
+            manifest: list[dict] = []
+            path = download_mod_to(target["project_id"], mods_dir, mc, loader,
+                                   manifest_out=manifest)
+            # 修复期间玩家可能在 Mods 页删掉同名 jar。登记来源前复检磁盘：
+            # 已不在的 jar 不写回 mod_sources，也不报「已补装」，避免留下
+            # 幽灵来源条目 / 互相覆盖用户的删除。
+            entries = []
+            for item in manifest:
+                fn = os.path.basename(str(item.get("filename") or ""))
+                if not fn or not os.path.isfile(os.path.join(mods_dir, fn)):
+                    continue
+                is_primary = (str(item.get("project_id") or "")
+                              == str(target.get("project_id") or ""))
+                entries.append({
+                    "filename": fn,
+                    "project_id": str(item.get("project_id") or ""),
+                    "slug": "",
+                    "title": (target.get("title") or dep) if is_primary else "",
+                    "source": "modrinth",
+                })
+            if entries:
+                from . import mod_sources
+                mod_sources.record(inst, entries)
+            if path and os.path.isfile(path):
+                result["downloaded"].append(os.path.basename(path))
         except Exception as e:  # noqa: BLE001 - 任何失败都要有终态
             result["failed"].append(
                 {"id": dep, "stage": "download", "reason": str(e)})

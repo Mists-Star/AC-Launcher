@@ -1959,10 +1959,10 @@ P2-14（具名崩溃规则表）。前两项必须有真实 HMCL / Prism 实例�
 
 | # | 文件:行号 | 改法 | 验收判据 |
 |---|---|---|---|
-| 5 | `src/accounts.py:173` `remove` | 删账号时同步清 `skins.json` 的 `active[acc_id]`/`active_cape[acc_id]`，走 skins manager 的公开方法（若有）而非直接改文件 | 删账号→同 UUID 重登→断言皮肤回默认，不继承旧皮肤 |
-| 6 | `src/skin_dialog.py:597/585` `_delete`/`_set_active` | 两处操作后补 `_notify_parent()`（与 `_on_refreshed`/`_on_uploaded` 对齐） | 非模态打开皮肤窗删正在用的皮肤→断言主窗头像即时刷新（当前模态路径也要回归不双刷） |
-| 7 | `src/core/mod_repair.py:167` | `download_mod_to(...)` 补 `manifest_out=...` 登记来源；下载前复检目标 jar 是否已被用户删除（被删则 skip，不写回） | 自动修复下载中删同名 jar → 断言 jar 不再出现；修复完成后 Mods 页能显示「资源中心」来源标签 |
-| 8 | `src/main_window.py:222/253` 首页实例卡内联色 | 给 `_InstanceCard` 加 `retheme()` 方法刷新边框/星标/播放按钮，由 `_retheme_apply` 末尾逐个调；**不要改布局几何** | 改强调色 live preview→断言卡片边框/星标色同步；round-218 的 ElidedLabel 省略断言必须仍过（上次就是这里误伤） |
+| ✅ 5 | `src/accounts.py:173` `remove` | 删账号时同步清 `skins.json` 的 `active[acc_id]`/`active_cape[acc_id]`，走 skins manager 的公开方法（若有）而非直接改文件 | 删账号→同 UUID 重登→断言皮肤回默认，不继承旧皮肤 |
+| ✅ 6 | `src/skin_dialog.py:597/585` `_delete`/`_set_active` | 两处操作后补 `_notify_parent()`（与 `_on_refreshed`/`_on_uploaded` 对齐） | 非模态打开皮肤窗删正在用的皮肤→断言主窗头像即时刷新（当前模态路径也要回归不双刷） |
+| ✅ 7 | `src/core/mod_repair.py:167` | `download_mod_to(...)` 补 `manifest_out=...` 登记来源；下载前复检目标 jar 是否已被用户删除（被删则 skip，不写回） | 自动修复下载中删同名 jar → 断言 jar 不再出现；修复完成后 Mods 页能显示「资源中心」来源标签 |
+| ✅ 8 | `src/main_window.py:222/253` 首页实例卡内联色 | 给 `_InstanceCard` 加 `retheme()` 方法刷新边框/星标/播放按钮，由 `_retheme_apply` 末尾逐个调；**不要改布局几何** | 改强调色 live preview→断言卡片边框/星标色同步；round-218 的 ElidedLabel 省略断言必须仍过（上次就是这里误伤） |
 
 护栏：第 8 项动 UI，务必先 `cp src/main_window.py /tmp/mw_backup.py`，并单独跑 `test_round218` + `test_round224` + `test_round245(主题)` 再合入。
 
@@ -2112,5 +2112,27 @@ CF `_seen` 按 project_id 去重、`.part` 策略不统一、启动前只提示�
 改后 **76 通过 / 34 失败**，新增项 OK，失败集合与基线逐项 diff 完全一致
 （无新回归）。`git diff --check` 通过；本批不碰布局，`test_round218` 未受影响。
 
-**未动、留后续批次**：§三十六批次 2（账号/皮肤/修复一致性）、批次 3（事务/生命周期）、
-批次 4（收口），以及 §三十七 D 列的「施工图没覆盖的老账」（建议批次 5）。
+**未动、留后续批次**：§三十六批次 3（事务/生命周期）、批次 4（收口），
+以及 §三十七 D 列的「施工图没覆盖的老账」（建议批次 5）。
+
+## 三十九、round-260 批次 2 施工记录（2026-12-02，用户「先 c/p，然后继续下一个」）
+
+> 范围：§三十六批次 2 四项。UI 项按护栏先备份 `src/main_window.py` 到
+> `/tmp/mw_backup_r260b2.py`，并单独跑两套几何敏感回归。
+
+| # | 文件 | 实际改动 | 物理判据 |
+|---|---|---|---|
+| 5 | `src/accounts.py` / `src/skins.py` | `SkinManager.forget_account(acc_id)` 一次原子清 `active`/`active_cape` 并有变更才 `_save()`；`AccountsManager.remove()` 调用它，异常吞掉不影响删号 | 临时 data 目录实测：目标账号两个归属都清、其它账号不动、`skins.json` 落盘已清；删账号触发清理调用 |
+| 6 | `src/skin_dialog.py` / `src/main_window.py` | `_set_active`/`_delete` 补 `_notify_parent()`；`_parent_notified` 标记 + `_open_skin_library` 按标记跳过关窗后的重复刷新 | 设当前/删除都即时调主窗刷新；标记置位后模态路径不再重复刷头像/角色卡 |
+| 7 | `src/core/mod_repair.py` | `download_mod_to(..., manifest_out=manifest)`；登记前按磁盘 `isfile` 过滤 manifest；主文件已删则不计入 `downloaded` | mock 下载中删掉依赖 jar → 来源表只留仍在盘上的主 jar，结果只报主 jar；来源标 `modrinth` |
+| 8 | `src/main_window.py` | `_InstanceCard.retheme()` 刷新边框/星标/当前标签/体检钮/播放钮；`_retheme_apply` 遍历 `inst_grid_lay` 逐卡调用 | 改 `COLORS["accent"]` 后各内联色同步；`card.sizeHint()` 前后相等（几何零变化） |
+
+**验证**：新增 `tests/test_round260_batch2.py`（27 项，含 4 组物理探针），
+已注册 `regress.py`；单独跑 **27 PASS / 0 FAIL**。
+`test_round218_long_title_overflow` 24/0、`test_round218_crash_and_filter` 30/0 全过；
+`test_round224` 命中基线既存的 `NameError: pytest` 噪音（非本批回归）。
+开工基线全量 regress **76 通过 / 34 历史噪音**，改后 **77 通过 / 34 失败**，
+新增项 OK，失败集合与基线逐项 diff 完全一致（无新回归）。
+
+**未动、留后续批次**：§三十六批次 3（事务/生命周期）、批次 4（收口），
+以及 §三十七 D 列的「施工图没覆盖的老账」（建议批次 5）。
