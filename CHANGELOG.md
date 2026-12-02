@@ -8,6 +8,41 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-262（2026-12-02）— 内存自动推荐（方案 A+B）
+
+用户授权「按你的想法推进」。只做 PCL 那套「按模组数给 Xmx 建议」的核心，
+不碰 `Xms=Xmx` / `AlwaysPreTouch`（方案 D，风险高且无实测痛点），也不做
+OOM 崩后反馈闭环（方案 C，留后续）。
+
+- **新增 `core/mem_recommend.py`**：纯函数推荐器。四档基线（原版 3 GB /
+  轻模组 4 GB / 大整合 6 GB / 光影 7 GB），`auto` 按模组数（0 / 1~40 /
+  41+）与 `shaderpacks/` 推断场景；先扣核显共享预留（大内存 2 GB）+ 系统
+  预留 2 GB，再按 70% 预算钳制，512 MB 对齐；实时可用内存只做温和降级
+  （512 MB 一档、保底 2 GB），不因浏览器开关让推荐值来回跳。`total_mb`
+  探测失败按 8 GB 保守估算。对外 `recommend` / `recommend_for_instance`
+  / `count_mods` / `has_shaderpacks` / `describe`，core 不依赖 i18n。
+- **设置页 + 实例编辑器接入**：两处都加「推荐场景」下拉 + 一键推荐按钮 +
+  理由说明（中英 i18n 齐备）。设置页给全局基线（无实例上下文，模组数按 0），
+  记住 `ram_scene` 选择；实例编辑器按本实例 mods 目录的 jar 数与光影包
+  自动算，点一下填进既有输入控件。**只填值，不改 `launch.py` 的 Xms/Xmx
+  生成逻辑**，玩家仍可手动改。
+- **配套修正**：`_DEFAULTS` 补 `ram_scene: "auto"`——`_sync_ui_to_cfg`
+  会写这个键，缺默认值会让新建设置页 `is_dirty()` 恒真（回归测试抓出）。
+
+### 🔍 验证
+
+新增 `tests/test_mem_recommend.py` **56 PASS / 0 FAIL**（四档基线、auto
+推断边界 40/41、8 GB/4 GB/探测失败钳制、512 对齐、可用内存降级、真实
+临时目录数 jar 与探光影、`describe` 翻译拼装、两处 UI 接入源码断言、
+i18n 中英键齐备、启动逻辑未被改写），已注册 `regress.py`。发现并修复
+真回归 `test_settings_dirty.py`（缺默认值 → is_dirty 恒真），单跑恢复
+ALL CHECKS PASSED。相邻批次 1/2/3/round-261 全过。全量 regress
+**79 通过 / 35 失败**（上次 79/34；唯一新增失败 round-218 长标题单跑
+24/0，判为离屏 teardown 噪音）；smoke 17/17、PII 零残留、compileall 全过。
+
+> 排查记录：并发跑 `regress.py` 与 `smoke_all.py` 会让两个 smoke 进程
+> 互卡 7 分钟以上（regress 内部本就会调 smoke）。门禁一律串行跑。
+
 ## round-260 批次3（2026-12-02）— 高风险事务/生命周期五项
 
 按 `docs/quality_punchlist.md` §三十六批次 3 落地 #9~#13。四项动目录真删/进程/

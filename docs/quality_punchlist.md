@@ -2203,3 +2203,28 @@ compileall 全过。最终 regress **79 通过 / 34 失败**：+1 为新增批�
 
 **未动、留后续**：§三十七 D 列「施工图没覆盖的老账」（建议批次 5），
 含 §五 P0/P1、§十三弹窗收敛、§十六 10+ 条、§三十二 5 条专项、§三十三/三十四卡顿 9 项。
+
+## 四十二、round-262 内存自动推荐（2026-12-02，用户「按你的想法推进」）
+
+> 用户授权后按此前评估的**方案 A+B**落地：补 PCL 的「按模组数自动推荐
+> Xmx」核心 + 场景化预设。方案 C（OOM 崩后反馈闭环）与方案 D（改
+> Xms=Xmx / AlwaysPreTouch）**明确未做**——前者要有真实崩溃样本才好做，
+> 后者牵动 round-80 智能档且无实测痛点。
+
+| 项 | 改动 | 关键实现 |
+|---|---|---|
+| A | 新增 `src/core/mem_recommend.py` | 纯函数推荐器：四档基线 vanilla 3072 / light 4096 / pack 6144 / shader 7168 MB；`auto` 按模组数（0 / 1~40 / 41+）与 `shaderpacks/` 推断；核显预留（>=16GB 扣 2048，>=8GB 扣 1024）+ 系统预留 2048 后按 70% 预算钳制，512 MB 对齐，保底 1024；`avail_mb` 只在不足时 512 MB 一档温和降级到 2048 保底；探测失败按 8192 保守估。附 `count_mods` / `has_shaderpacks` / `recommend_for_instance` / `describe`（翻译函数由 UI 注入，core 不依赖 i18n） |
+| B | `src/settings_dialog.py` + `src/instance_editor.py` + `src/i18n.py` | 两处加「推荐场景」下拉 + 一键推荐 + 理由说明。设置页按场景给全局基线（模数组按 0）、记 `ram_scene`；实例页按本实例 jar 数与光影自动算。只把推荐值填进既有滑块/spin，**不动 `launch.py` 的 Xms/Xmx 生成**。中英 i18n 16 个新键齐备 |
+| 配套 | `src/settings_dialog.py` `_DEFAULTS` | 补 `ram_scene: "auto"`——`_sync_ui_to_cfg` 会写它，缺键会让新建设置页 `is_dirty()` 恒真（被 `test_settings_dirty.py` 抓出，不是放宽测试而是补默认值） |
+
+**验证**：新增 `tests/test_mem_recommend.py` **56 PASS / 0 FAIL**，含真实
+临时目录 jar 计数（大小写 .JAR）、光影包探测、8 GB/4 GB/探测失败钳制、
+40/41 模组边界、可用内存降级、UI 接入源码断言、`launch.py` 未被改写、
+i18n 中英对称。全量 regress **79 通过 / 35 失败**（上次 79/34；唯一新增
+失败 round-218 长标题单跑 24/0，离屏噪音）；smoke 17/17、PII 零残留、
+compileall 全过。
+
+**排期备注**：方案 C（OOM 崩溃反推推荐值并一键应用）需要真实崩溃样本，
+可在下次收到 OOM 报告时再做；方案 D 保持不做，除非有实测证据。
+门禁 concurrency 坑：并发跑 regress + smoke 会让两个 smoke 进程互卡，
+后续门禁一律串行。

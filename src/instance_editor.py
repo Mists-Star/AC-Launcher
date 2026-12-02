@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import ui_kit
+from .core.mem_recommend import SCENES, describe, recommend_for_instance
 from .i18n import loader_name, t
 from .icons import icon
 from .instances import (INSTANCE_FORMATS, LOADERS, detect_format, layout_of,
@@ -577,6 +578,24 @@ class InstanceEditorPanel(QWidget):
         self.mem_spin.setSuffix(t("inst.mem_suffix"))
         p.row(t("instances.setting_mem"), self.mem_spin)
 
+        # round-262：场景 + 一键推荐。按本实例 mods 目录里的 jar 数推断场景，
+        # 只填上面的 spinbox；保存/启动逻辑完全不变。
+        _rec_row = QHBoxLayout()
+        _rec_row.addWidget(QLabel(t("inst.mem_scene")))
+        self.mem_scene_combo = QComboBox()
+        for _key in SCENES:
+            self.mem_scene_combo.addItem(t("mem.scene_" + _key), _key)
+        self.mem_scene_combo.setCurrentIndex(0)
+        _rec_row.addWidget(self.mem_scene_combo, stretch=1)
+        self.mem_recommend_btn = QPushButton(t("inst.mem_recommend"))
+        self.mem_recommend_btn.clicked.connect(self._apply_mem_recommend)
+        _rec_row.addWidget(self.mem_recommend_btn)
+        p.add_layout(_rec_row)
+        self.mem_plan_lbl = QLabel("")
+        self.mem_plan_lbl.setStyleSheet(_SUB_STYLE)
+        self.mem_plan_lbl.setWordWrap(True)
+        p.add(self.mem_plan_lbl)
+
         # round-187 内存可视化条（PCL 同款）：其他程序已用 | 本实例分配 | 剩余。
         # 有它才看得清「4 GB 到底够不够」—— 一个孤零零的数字没这个信息量。
         self.mem_bar = _MemBar()
@@ -1105,6 +1124,18 @@ class InstanceEditorPanel(QWidget):
     def _on_mem_changed(self, value: int) -> None:
         self.mem_bar.set_values(int(value))
         self._refresh_mem_info()
+
+    def _apply_mem_recommend(self) -> None:
+        """round-262：按本实例模组数/光影算推荐值，填进内存输入框。"""
+        scene = self.mem_scene_combo.currentData() or "auto"
+        total_b, avail_b = _sys_memory_bytes()
+        mb = 1024 * 1024
+        plan = recommend_for_instance(
+            self._inst, total_mb=total_b // mb, avail_mb=avail_b // mb,
+            scene=scene)
+        self.mem_spin.setValue(plan.mb)  # 连带刷新内存条 + 85% 护栏说明
+        self.mem_plan_lbl.setText(
+            t("inst.mem_plan", mb=plan.gb_label, reason=describe(plan, t)))
 
     def _refresh_mem_info(self) -> None:
         """内存条下的一行说明；分配超过 85% 系统内存时黄字提醒。"""

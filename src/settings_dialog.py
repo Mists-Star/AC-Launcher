@@ -44,6 +44,9 @@ from .core.support_bundle import SENSITIVE_CONFIG_KEYS as _SENSITIVE_CFG_KEYS  #
 _DEFAULTS = {
     # ---- quick ----
     "ram_mb": 4096,
+    # round-262：内存推荐场景（只影响「按场景推荐」按钮的档位），
+    # 必须登记默认值——_sync_ui_to_cfg 会写它，缺键会让新设置页 is_dirty 恒真。
+    "ram_scene": "auto",
     # round-226：侧栏收起状态会被写盘，不登记就会被导出/导入/重置丢掉。
     "nav_collapsed": False,
     # round-111 修：`jvm_aikars` 是 **派生键**（_sync_ui_to_cfg 里
@@ -1082,6 +1085,25 @@ class SettingsPage(QWidget):
         rl.addLayout(ram_row)
         self.ram.valueChanged.connect(self._sync_ram_preset)
         self.ram.valueChanged.emit(self.ram.value())
+
+        # round-262 内存推荐（方案 A+B）：场景下拉 + 一键推荐，只填滑块。
+        # 全局页没有实例上下文，mod_count 按 0 处理；实例页会按模组数重算。
+        rec_row = QHBoxLayout()
+        rec_row.addWidget(QLabel(t("settings.ram_scene")))
+        self.ram_scene_combo = QComboBox()
+        for _key in ("auto", "vanilla", "light", "pack", "shader"):
+            self.ram_scene_combo.addItem(t("mem.scene_" + _key), _key)
+        _si = self.ram_scene_combo.findData(self.cfg.get("ram_scene", "auto"))
+        self.ram_scene_combo.setCurrentIndex(_si if _si >= 0 else 0)
+        rec_row.addWidget(self.ram_scene_combo, stretch=1)
+        self.ram_recommend_btn = QPushButton(t("settings.ram_recommend"))
+        self.ram_recommend_btn.clicked.connect(self._apply_ram_recommend)
+        rec_row.addWidget(self.ram_recommend_btn)
+        rl.addLayout(rec_row)
+        self.ram_reason_lbl = QLabel(t("settings.ram_recommend_hint"))
+        self.ram_reason_lbl.setProperty("cls", "sub")
+        self.ram_reason_lbl.setWordWrap(True)
+        rl.addWidget(self.ram_reason_lbl)
         lay.addWidget(ram_grp)
 
         # ── JVM（round-104 合并：预设下拉 + JVM 参数文本框同组，去重）──
@@ -1732,6 +1754,16 @@ class SettingsPage(QWidget):
         for b in self.ram_btns.buttons():
             b.setChecked(b is match)
         self.ram_btns.setExclusive(True)
+
+    def _apply_ram_recommend(self):
+        """round-262：按场景填推荐值到滑块，不改启动逻辑、不写盘。"""
+        from .core.mem_recommend import describe, recommend
+        scene = self._safe(
+            lambda: self.ram_scene_combo.currentData() or "auto", "auto")
+        plan = recommend(total_mb=self._physical_memory_mb(), scene=scene)
+        self.ram.setValue(plan.mb)
+        self.ram_reason_lbl.setText(
+            t("inst.mem_plan", mb=plan.gb_label, reason=describe(plan, t)))
 
     # ── round-169 跨字段冲突提示（只说明优先级，不改任何配置语义）──────
 
@@ -2852,6 +2884,10 @@ class SettingsPage(QWidget):
             target = self.cfg
         # round-104 内存：滑块为唯一数据源（预设按钮仅做快捷跳转，双向联动）
         target["ram_mb"] = self._safe(lambda: self.ram.value(), target["ram_mb"])
+        # round-262：记住推荐场景选择，只影响下次点「推荐」时的档位
+        target["ram_scene"] = self._safe(
+            lambda: self.ram_scene_combo.currentData() or "auto",
+            target.get("ram_scene", "auto"))
         # round-55 JVM 预设（三档下拉）替代 Aikars 单勾选；旧 key 同步写回保持兼容
         target["jvm_preset"] = self._safe(
             lambda: self.jvm_preset_combo.currentData() or "default",
