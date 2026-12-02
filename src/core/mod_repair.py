@@ -20,11 +20,9 @@ import re
 MAX_SCAN_JARS = 60
 
 # 这些 id 由游戏 / 加载器本身提供，不是需要下载的 mod
-# round-201：键写成 canonical 后的形式（下划线归一成连字符）
-_BUILTIN_IDS = frozenset({
-    "minecraft", "java", "fabricloader", "forge", "neoforge",
-    "quilt-loader", "fabric-api-base",
-})
+# round-261：与 mod_check / crash_analysis 共用同一份集合，避免同一个 dep
+# 在预检里跳过、补装里却被下载。
+from .mod_meta import BUILTIN_IDS as _BUILTIN_IDS  # noqa: F401 - 兼容旧引用
 
 # round-201：mod id 与 Modrinth 项目 slug 并不总是一致。Cloth Config 的
 # fabric.mod.json 里 id 是 ``cloth-config2``，而 Modrinth 项目 slug 是

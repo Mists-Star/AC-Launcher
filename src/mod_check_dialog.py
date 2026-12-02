@@ -59,6 +59,9 @@ class HealthPanel(PanelCloseMixin, QWidget):
     """
 
     closed = Signal()      # 页内：请求返回
+    # round-261：修复 / 忽略 / 补装成功后通知宿主失效缓存并刷首页摘要。
+    # 和皮肤窗同一套模式：changed 只发一次，模态壳关闭后再做兜底补刷。
+    changed = Signal(str)
 
     def __init__(self, inst, result: dict, mgr=None, parent=None):
         super().__init__(parent)
@@ -67,6 +70,7 @@ class HealthPanel(PanelCloseMixin, QWidget):
         self._result = result or {}
         self._first_render = True
         self._as_window = False
+        self._parent_notified = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -127,6 +131,13 @@ class HealthPanel(PanelCloseMixin, QWidget):
         bl.addWidget(self.note_lbl)
 
         self._render(self._result)
+
+    def _notify_parent(self) -> None:
+        """修复/忽略/补装后只通知一次宿主，避免模态兜底再刷一遍。"""
+        if self._parent_notified:
+            return
+        self._parent_notified = True
+        self.changed.emit(str(getattr(self.inst, "id", "") or ""))
 
     def enable_window_chrome(self) -> None:
         """窗口模式：补上 frameless 标题栏与圆角（页内模式不需要）。"""
@@ -234,6 +245,7 @@ class HealthPanel(PanelCloseMixin, QWidget):
             self._note(t("health.ignore_failed", e=str(e)), "warning")
             return
         self._note(t("health.ignored_done"))
+        self._notify_parent()
         self._rescan()
 
     def _restore_ignored(self) -> None:
@@ -243,6 +255,7 @@ class HealthPanel(PanelCloseMixin, QWidget):
         n = health_ignore.clear_instance(inst_id)
         self._note(t("health.ignore_restored", n=n) if n
                    else t("health.ignore_none"))
+        self._notify_parent()
         self._rescan()
 
     # ── 动作 ──────────────────────────────────────────────────────────────
@@ -263,6 +276,8 @@ class HealthPanel(PanelCloseMixin, QWidget):
             self.mgr.save(self.inst)
         self._note(t("health.applied", label=label) if changed
                    else t("health.no_change"))
+        if changed:
+            self._notify_parent()
         self._rescan()
 
     def _note(self, text: str, tone: str = "info") -> None:
@@ -318,6 +333,7 @@ class HealthPanel(PanelCloseMixin, QWidget):
         if self.mgr:
             self.mgr.save(self.inst)
         self._note(t("health.install_done"))
+        self._notify_parent()
         self._rescan()
 
     def _on_install_error(self, msg: str) -> None:
@@ -356,6 +372,10 @@ class HealthPanel(PanelCloseMixin, QWidget):
             if fx.get("safety", instance_health.FIX_SAFE) != \
                     instance_health.FIX_SAFE:
                 continue
+            # round-261：补装类走对话框的专门安装入口，不在「本地一键修」里
+            # 计次也不假装执行（apply_fix 对它们恒返回 False）。
+            if fx.get("mode") == "install":
+                continue
             try:
                 label = t(fx.get("label") or "health.fix",
                           **(fx.get("label_kwargs") or {}))
@@ -371,6 +391,8 @@ class HealthPanel(PanelCloseMixin, QWidget):
                 failed.append("%s(%s)" % (label, exc))
         if applied and self.mgr:
             self.mgr.save(self.inst)
+        if applied:
+            self._notify_parent()
         self._rescan()
         if applied:
             msg = t("health.fixed_toast", n=len(applied)) + "\n" + \
@@ -454,6 +476,8 @@ class _FindingCard(QFrame):
 class HealthDialog(PanelShellMixin, QDialog):
     """**兼容壳**：窗口模式（历史调用点）。内部就是 :class:`HealthPanel`。"""
 
+    changed = Signal(str)
+
     def __init__(self, inst, result: dict, mgr=None, parent=None):
         super().__init__(parent)
         self.setWindowTitle(t("health.dialog_title"))
@@ -465,6 +489,7 @@ class HealthDialog(PanelShellMixin, QDialog):
         self.panel.enable_window_chrome()
         lay.addWidget(self.panel)
         self.panel.closed.connect(self.accept)
+        self.panel.changed.connect(self.changed)
 
 
 
@@ -484,7 +509,24 @@ def open_health_dialog(parent, inst, mgr=None) -> None:
     except Exception:  # noqa: BLE001
         cfg = None
     result = instance_health.scan_health(inst, cfg)
-    HealthDialog(inst, result, mgr=mgr, parent=parent).exec()
+    dlg = HealthDialog(inst, result, mgr=mgr, parent=parent)
+
+    def _parent_refresh(iid: str) -> None:
+        from .core import home_summary
+        home_summary.invalidate(iid)
+        win = parent.window() if hasattr(parent, "window") else None
+        home = getattr(parent, "home", None) or getattr(win, "home", None)
+        if home is not None and hasattr(home, "_refresh"):
+            try:
+                home._refresh()
+            except Exception:  # noqa: BLE001
+                pass
+
+    dlg.changed.connect(_parent_refresh)
+    dlg.exec()
+    # 模态路径兜底：面板没发过 changed 但宿主需要刷新时补一次。
+    if not getattr(dlg.panel, "_parent_notified", False):
+        _parent_refresh(str(getattr(inst, "id", "") or ""))
 
 
 def open_check_dialog(parent, inst) -> None:

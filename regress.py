@@ -152,6 +152,8 @@ SUITES = [
      "test_round260_batch1.py", "script"),
     ("账号/皮肤/修复一致性（round-260 批次2）",
      "test_round260_batch2.py", "script"),
+    ("体检判据准确度与状态刷新（round-261）",
+     "test_round261_accuracy.py", "script"),
 ]
 SHOTS = "shots_all.py"
 

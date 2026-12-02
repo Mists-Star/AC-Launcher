@@ -97,6 +97,13 @@ def invalidate_scan_cache() -> None:
     _SCAN_CACHE_DEEP_AT = 0.0
     _SCAN_CACHE_FAST = None
     _SCAN_CACHE_FAST_AT = 0.0
+    # round-261：首页体检缓存的 key 不含可用 Java 列表，装完 Java 后
+    # 90s 内仍显示「找不到兼容 Java」。扫描缓存一失效就一起清掉。
+    try:
+        from .home_summary import invalidate as _invalidate_home
+        _invalidate_home()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def scan_javas(deep: bool = True) -> list[dict]:
@@ -368,16 +375,16 @@ def select_java(game_version: str, *, java_auto: bool = True, user_path: str = "
     return None
 
 
-def java_major_or_zero(path: str) -> int:
-    """Best-effort major for an arbitrary Java executable path (0 = unknown).
+def java_major_with_source(path: str) -> tuple[int, str]:
+    """Best-effort major + how confident we are (round-261).
 
-    Tries the already-scanned list first (exact path match), then the version
-    embedded in the file name, then the folder-name heuristic. Never scans
-    deeply itself, so it stays cheap enough for UI threads.
+    ``scan``   — exact match in the Java scan table (verified executable)
+    ``path``   — inferred from file / folder name (NOT executed, may be wrong)
+    ``unknown``— no clue at all
     """
     p = (path or "").strip()
     if not p:
-        return 0
+        return 0, "unknown"
     key = os.path.normcase(os.path.normpath(p))
     try:
         for j in scan_javas(deep=False):
@@ -385,13 +392,26 @@ def java_major_or_zero(path: str) -> int:
             if jp and os.path.normcase(os.path.normpath(jp)) == key:
                 major = int(j.get("major") or 0)
                 if major > 0:
-                    return major
+                    return major, "scan"
     except Exception:  # noqa: BLE001 - scan failures must not break the plan
         pass
     major = java_major(os.path.basename(p))
     if major > 0:
-        return major
-    return _major_from_path(p)
+        return major, "path"
+    major = _major_from_path(p)
+    if major > 0:
+        return major, "path"
+    return 0, "unknown"
+
+
+def java_major_or_zero(path: str) -> int:
+    """Best-effort major for an arbitrary Java executable path (0 = unknown).
+
+    Kept as the simple numeric口径 for existing callers; UI that *shows* the
+    number should use :func:`java_major_with_source` so a path-name guess is
+    not presented as a verified fact.
+    """
+    return java_major_with_source(path)[0]
 
 
 def java_plan(inst, settings: dict | None = None) -> dict:
@@ -404,6 +424,7 @@ def java_plan(inst, settings: dict | None = None) -> dict:
       need        int   major the instance requires
       path        str   executable that will be used ("" = none found)
       major       int   major of ``path`` (0 = unknown)
+      major_source str  "scan" (verified) / "path" (name guess) / "unknown"
       compatible  bool  ``path`` satisfies ``need``
       forced      bool  incompatible but the user forced it (instance/global)
       auto        bool  auto-selection is in effect
@@ -425,7 +446,7 @@ def java_plan(inst, settings: dict | None = None) -> dict:
         path = select_java(gv, java_auto=True, need_override=need) or ""
     else:
         path = user
-    major = java_major_or_zero(path)
+    major, major_source = java_major_with_source(path)
     compatible = bool(path) and is_java_compatible(need, major or 1)
     forced = (not compatible) and bool(
         getattr(inst, "java_force", False)
@@ -441,6 +462,7 @@ def java_plan(inst, settings: dict | None = None) -> dict:
         "need": int(need),
         "path": path,
         "major": int(major),
+        "major_source": major_source,
         "compatible": bool(compatible),
         "forced": bool(forced),
         "auto": bool(auto),

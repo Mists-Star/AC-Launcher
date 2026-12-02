@@ -8,6 +8,56 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-261（2026-12-02）— 体检判据准确度 + 状态刷新链路
+
+用户要求「查所有侦察和体检等状态刷新以及准确度和合理度」。两路只读审计
+（判据准确度 / 刷新链路）共 43 条发现，physical probe 验证 9 项高优先级，
+7 项确证 + 2 项口径旁证，全部落地。
+
+**A 组 · 判据准确度（修误报/漏报/口径分裂）**
+- `src/core/mod_meta.py`（新）：共享 Forge `mods.toml` 解析 —— mandatory=true
+  才是硬依赖、optional 排除、`provides` 参与「已装」判定、内置 id 集合一处维护。
+  `mod_check` / `crash_analysis` / `mod_repair` 三处口径统一（此前不一致：
+  体检把 optional 当必需、崩溃分析不认 provides、内置 id 各写一份）。
+- `src/crash_analysis.py` `guess_culprit._clean`：先切冒号把 `C:\...\sodium.jar`
+  砍成 `C` 的 bug 修好，改为认盘符后取 basename → 元凶显示真实 jar 名。
+- `src/core/health_ignore.py` `signature`：加入 `mod_id`/`server`/`port` 等辨识键，
+  不同模组的同类 finding 不再共用一条忽略签名；`revision()` 供缓存 key 用。
+- `src/core/instance_health.py`：抽出 `filter_ignored()` 统一出口，`scan_health`
+  与 `quick_check` 都过滤忽略项并回填正确计数（此前快检不认忽略清单）；
+  >60 jar 深扫跳过时产出显式 `scan_skipped` finding，不再静默「全正常」；
+  `fixable` 只统计 `apply_fix` 真能落地的项（install 类不算安全一键修复）。
+- `src/core/home_summary.py`：缓存 key 补齐 `perf_disable_explicit_gc` /
+  `java_force` / `version_id` / `loader` / `game_version` / 版本 json mtime /
+  `health_ignore.revision()`；改设置、装 Java、清忽略后不再吃 90s 旧结果。
+- Java 口径：`java_major_with_source()` 区分 `scan`（实测）/ `path`（文件名推断）/
+  `unknown`；`java_plan` 带 `major_source` 字段，编辑器文案标明「按路径推断 26」；
+  表外路径体检不再误报版本不兼容。`invalidate_scan_cache()` 联动失效首页缓存。
+
+**B 组 · 状态刷新链路**
+- `MainWindow._on_instance_updated`：先按 id 失效 `home_summary` 90s 体检缓存再刷首页；
+  编辑器保存/loader 变更、ModsPage 装删、下载完成、账号登录切换删除、Java 安装、
+  体检修复/忽略统一走这个通道（`src/pages_instances.py` / `src/main_window.py`）。
+- `src/mod_check_dialog.py` `HealthPanel`：新增 `changed` 信号；修复/忽略/恢复/
+  一键修复/装 loader 后发通知，嵌入式面板通知实例页、窗口壳通知主窗，不双刷。
+- `src/pages_browse.py`：`_mark_card_installed()` —— 下载完成原地标「已安装」
+  （只改按钮文字/禁用态，不 takeAt、不重建布局，避开 round-258 `ElidedLabel`
+  几何回归）；`store_detail` 早已有同类刷新，列表页补齐。
+- `src/diagnostics_dialog.py`：Worker 回调加 `_alive()` 存活门禁，关窗后迟到的
+  finished/error 不写已销毁控件；顺带修掉 `_alive` 被误写成 `@staticmethod`
+  导致门禁形同虚设的自身 bug（回归测试抓出）。
+- 扫描面板两处关闭路径（`pages_instances` / `main_window`）先 `shutdown()` 再删；
+  首页留意行严重度圆点加 `retheme()`，`_retheme_apply` 随主题刷新内联色。
+
+**验证**
+- 新增 `tests/test_round261_accuracy.py` 23 项（9 项物理探针转正式断言 +
+  B 组刷新链路），已注册 `regress.py`；单独跑 **23 PASS / 0 FAIL**。
+- 开工基线全量 regress **77 通过 / 34 历史噪音**；改后 **76 通过 / 36 失败**。
+  新增的 2 项 FAIL（`round-255` QPainter::end、`round-256` propagateSizeHints）
+  经单跑确认为离屏 Qt teardown 噪音：`test_round255_effects_perf` 11/0，
+  `test_round256_versions_filter` 连跑 3 次均 22/0；其余 34 项失败集合与基线
+  完全一致，无新回归。
+
 ## round-260 批次 2（2026-12-02）— 账号/皮肤/修复的一致性
 
 按 `docs/quality_punchlist.md` §三十六批次 2 施工。改前按要求备份

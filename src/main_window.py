@@ -413,15 +413,9 @@ class _AttentionRow(QFrame):
         h.setContentsMargins(14, 9, 12, 9)
         h.setSpacing(10)
 
-        dot = QLabel("●")
-        if item.severity == "critical":
-            color = COLORS.get("danger", "#EF4444")
-        elif item.severity == "warning":
-            color = "#F59E0B"
-        else:
-            color = COLORS.get("accent", "#7C3AED")
-        dot.setStyleSheet(f"color: {color}; font-size: 11px;")
-        h.addWidget(dot, alignment=Qt.AlignVCenter)
+        self._dot = QLabel("●")
+        self._retheme_dot()
+        h.addWidget(self._dot, alignment=Qt.AlignVCenter)
 
         try:
             title = t(item.title_key, **(item.meta or {}))
@@ -445,6 +439,23 @@ class _AttentionRow(QFrame):
         btn.setCursor(Qt.PointingHandCursor)
         btn.clicked.connect(lambda *_: self._on_action(self._item))
         h.addWidget(btn, alignment=Qt.AlignVCenter)
+
+    def _retheme_dot(self) -> None:
+        """严重度圆点的内联色随主题刷新（QSS 管不到它）。"""
+        sev = getattr(self._item, "severity", "")
+        if sev == "critical":
+            color = COLORS.get("danger", "#EF4444")
+        elif sev == "warning":
+            color = "#F59E0B"
+        else:
+            color = COLORS.get("accent", "#7C3AED")
+        try:
+            self._dot.setStyleSheet(f"color: {color}; font-size: 11px;")
+        except Exception:  # noqa: BLE001 - 控件已销毁
+            pass
+
+    def retheme(self) -> None:
+        self._retheme_dot()
 
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.LeftButton:
@@ -1633,6 +1644,11 @@ class HomePage(QWidget):
         imported = self._scan_panel.imported_dirs
         panel = self._scan_panel
         self._scan_panel = None
+        # round-261：和实例页/模态壳对齐，关面板前断扫描线程信号。
+        try:
+            panel.shutdown()
+        except Exception:  # noqa: BLE001
+            pass
         panel.setVisible(False)
         panel.setParent(None)
         panel.deleteLater()
@@ -3135,6 +3151,9 @@ class MainWindow(QMainWindow):
             self.instances_page.set_instance_task(inst_id, "ready")
         except Exception:  # noqa: BLE001
             pass
+        # round-261：版本 json 刚落盘，首页「客户端缺失」必须立刻消失，
+        # 不能等 90s TTL；_on_instance_updated 会失效缓存并重算摘要。
+        self._on_instance_updated(inst_id)
         dlg = self._dl_dlgs.pop(inst_id, None)
         if dlg is not None:
             dlg.mark_done(t("launch.download_ready"))
@@ -4493,7 +4512,17 @@ class MainWindow(QMainWindow):
         return self.instances_page
 
     def _on_instance_updated(self, inst_id: str) -> None:
-        """实例字段就地改动（图标 / 收藏）后同步首页（约 15ms，不做全量重建）。"""
+        """实例字段就地改动后同步首页（约 15ms，不做全量重建）。
+
+        round-261：通道原先只覆盖图标/收藏，且没有失效首页 90s 体检缓存。
+        编辑器改 Java/内存、装删模组、下载完成、体检修复都走这里，先按 id
+        失效缓存再刷首页，避免首页显示修前状态。
+        """
+        try:
+            from .core import home_summary
+            home_summary.invalidate(inst_id)
+        except Exception:  # noqa: BLE001 - 缓存模块不可用不该阻断刷新
+            pass
         try:
             self.home._refresh()
         except Exception:  # noqa: BLE001 - 首页还没构建/已销毁都不该阻断实例页
@@ -4507,6 +4536,7 @@ class MainWindow(QMainWindow):
             list_instances=lambda: self.inst_mgr.list(),
             get_current_instance=self.current_instance,
         )
+        self.mods_page.mods_changed.connect(self._on_instance_updated)
         return self.mods_page
 
     def _build_store(self):
@@ -5017,6 +5047,16 @@ class MainWindow(QMainWindow):
                         w.retheme()
             except Exception:  # noqa: BLE001 - 卡片换肤失败不该阻断换肤
                 pass
+        # round-261：首页留意行的严重度圆点也是构造期内联色。
+        attn_lay = getattr(home, "attention_lay", None) if home is not None else None
+        if attn_lay is not None:
+            try:
+                for i in range(attn_lay.count()):
+                    w = attn_lay.itemAt(i).widget()
+                    if isinstance(w, _AttentionRow):
+                        w.retheme()
+            except Exception:  # noqa: BLE001
+                pass
 
     def _veil_snapshot(self):
         """把当前窗口画成一张图盖在最上层（约 8ms），供交叉淡出用。"""
@@ -5184,6 +5224,7 @@ class MainWindow(QMainWindow):
             _ach.unlock("first_login")
             self.account_btn.setText(dlg.account.get("name", t("topbar.login")))
             self._refresh_account_avatar()
+            self._refresh_home_after_account()
             self.statusBar().showMessage(
                 t("status.logged_in", name=dlg.account.get("name", ""))
             )
@@ -5307,6 +5348,7 @@ class MainWindow(QMainWindow):
         self.current_account = acc
         self.account_btn.setText(acc.get("name", t("topbar.login")))
         self._refresh_account_avatar()
+        self._refresh_home_after_account()
         self.statusBar().showMessage(
             t("status.logged_in", name=acc.get("name", ""))
         )
@@ -5322,7 +5364,15 @@ class MainWindow(QMainWindow):
         else:
             self.account_btn.setText(t("topbar.login"))
             self.account_btn.setIcon(icon("account"))
+        self._refresh_home_after_account()
         self.statusBar().showMessage(t("account.remove_current"))
+
+    def _refresh_home_after_account(self) -> None:
+        """账号状态变了：首页「请先登录」留意行要立刻跟着变。"""
+        try:
+            self.home._refresh()
+        except Exception:  # noqa: BLE001 - 首页未构建/已销毁时忽略
+            pass
 
     def _refresh_account_avatar(self):
         """Update account button icon to show skin head (or default icon)."""

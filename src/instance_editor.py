@@ -925,7 +925,16 @@ class InstanceEditorPanel(QWidget):
             self.java_need_lbl.setText(
                 t("inst.java_need_line", need=int(plan.get("need") or 0)))
             path = plan.get("path") or ""
-            if path:
+            source = plan.get("major_source") or "unknown"
+            if path and source == "path":
+                # round-261：路径名推断出的版本号不是"已验证"，别当事实显示。
+                self.java_use_lbl.setText(t(
+                    "inst.java_use_estimated",
+                    major=int(plan.get("major") or 0), path=path))
+            elif path and source == "unknown":
+                self.java_use_lbl.setText(t(
+                    "inst.java_use_unknown", path=path))
+            elif path:
                 self.java_use_lbl.setText(t(
                     "inst.java_use_line",
                     major=int(plan.get("major") or 0), path=path))

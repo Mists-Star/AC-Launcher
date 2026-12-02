@@ -2359,14 +2359,18 @@ class InstancesPage(QWidget):
         panel.set_page_mode(True)
         panel.saved.connect(self._on_editor_saved)
         panel.versionChanged.connect(self._on_editor_version_changed)
-        panel.loaderChanged.connect(lambda _i: self._refresh())
+        panel.loaderChanged.connect(
+            lambda iid: (self._refresh(), self.instance_updated.emit(iid)))
         panel.exportRequested.connect(
             lambda inst: self._open_export_pack(inst))
         panel.closed.connect(self._close_feature)
         self._push_feature(panel)
 
-    def _on_editor_saved(self, _inst_id: str) -> None:
+    def _on_editor_saved(self, inst_id: str) -> None:
         self._refresh()
+        # round-261：编辑器会写 ram_mb / java_path / jvm_preset 等体检判据，
+        # 只刷实例页会让首页留意行继续显示旧问题。
+        self.instance_updated.emit(inst_id)
         self._close_feature()
 
     def _health_check(self, inst: Instance):
@@ -2390,6 +2394,7 @@ class InstancesPage(QWidget):
             return
         panel = HealthPanel(self, result, mgr=self.mgr)
         panel.closed.connect(self._close_feature)
+        panel.changed.connect(self.instance_updated.emit)
         self._push_feature(panel)
 
     def _mod_check(self, inst: Instance):
@@ -2831,6 +2836,12 @@ class InstancesPage(QWidget):
         if self._empty_btn is not None:
             self._empty_btn.setEnabled(True)
         self._body_stack.removeWidget(panel)
+        # round-261：嵌入式扫描面板此前没走 ScanDialog 的 shutdown()，扫描线程
+        # 的 found/finished 仍会投递到已删控件。先断信号+停扫描再延迟删除。
+        try:
+            panel.shutdown()
+        except Exception:  # noqa: BLE001 - 老面板没这方法也不能卡住关闭
+            pass
         panel.hide()  # same deferred-delete paint guard as _close_new_panel
         panel.deleteLater()
         QTimer.singleShot(0, self._finish_close_scan)
@@ -3384,6 +3395,9 @@ class ModCard(RoundedCard):
 class ModsPage(QWidget):
     """Per-instance mod manager: pick an instance, toggle .jar files."""
 
+    # round-261：磁盘上的 mods 变化要通知首页失效体检缓存（mod 冲突/性能层）
+    mods_changed = Signal(str)
+
     def __init__(self, list_instances, get_current_instance, parent=None):
         super().__init__(parent)
         self.list_instances = list_instances
@@ -3511,6 +3525,8 @@ class ModsPage(QWidget):
         from .mod_list import ModListPanel
         self._mod_panel = ModListPanel(
             self._panel_host, inst, on_open_folder=self._open_mods_folder)
+        self._mod_panel.changed.connect(
+            lambda _iid=inst.id: self.mods_changed.emit(_iid))
         self._panel_lay.addWidget(self._mod_panel)
 
     def _open_mods_folder(self, path: str):
@@ -3548,6 +3564,7 @@ class ModsPage(QWidget):
         if copied:
             from .achievements import achievements
             achievements().unlock("first_mod")
+            self.mods_changed.emit(inst.id)
         self._render_mods()
 
     def retranslate_ui(self):

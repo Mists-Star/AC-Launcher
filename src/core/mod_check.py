@@ -21,17 +21,8 @@ import os
 import zipfile
 from dataclasses import dataclass, field
 
+from .mod_meta import BUILTIN_IDS as _INTERNAL_IDS, parse_forge_mods_toml
 from .mod_repair import canonical_id
-
-# 内部运行时 id：模组声明依赖它们不属于「缺少另一个模组」，跳过。
-# round-201：同时收录 canonical 形式（下划线 → 连字符），比较时两种都查。
-_INTERNAL_IDS = {
-    "minecraft", "minecraft:java", "java", "fabricloader", "fabric-loader",
-    "quilt_loader", "quilt-loader", "fabric", "mixin", "forge", "neoforge",
-    "fml",
-    # Quilt 标准库 / 游戏本身依赖
-    "minecraft:nether", "minecraft:end", "minecraft:overworld",
-}
 
 # 加载器「家族」→ 可互通运行的加载器集合。
 # fabric 家族（fabric / legacyfabric / quilt）都能跑 fabric.mod.json；
@@ -115,26 +106,14 @@ def _parse_jar(jar_path: str, filename: str) -> _ModMeta | None:
                         str(p) for p in (data.get("provides") or [])
                         if isinstance(p, str))
                 else:  # forge / neoforge
-                    import tomllib
-                    data = tomllib.loads(zf.read(meta_name).decode("utf-8"))
-                    mods = data.get("mods") or []
-                    mod_id = (mods[0].get("modId") if mods else None) or ""
-                    mod_ver = (mods[0].get("version") if mods else None) or ""
-                    deps = {}
-                    # [[dependencies.<modid>]] 里 type=required 的依赖
-                    for sec in data.get("dependencies", {}).values():
-                        for entry in sec:
-                            dep = entry.get("modId")
-                            if not dep:
-                                continue
-                            # 跳过对自己/游戏/加载器的引用
-                            if dep in (mod_id, "minecraft", "forge", "fml", "java"):
-                                continue
-                            # round-228 P1-12：Forge 的 optional（以及 Fabric 的
-                            # recommends/suggests）是「装了更好、没装也能跑」，
-                            # 不能进必需集合，否则一键修复会去装一堆用不上的模组。
-                            if entry.get("type", "").lower() in ("required", "depends"):
-                                deps.setdefault(dep, entry.get("versionRange", ""))
+                    # round-261：把 Forge 依赖判定收敛到 mod_meta —— 旧的
+                    # type-only 判定漏掉官方 mandatory=true 的硬依赖；optional
+                    # 反而不能进必需集合（round-228）。
+                    info = parse_forge_mods_toml(
+                        zf.read(meta_name).decode("utf-8", "replace"))
+                    mod_id, mod_ver = info["mod_id"], info["version"]
+                    deps = info["deps"]
+                    provides = tuple(info["provides"])
                 if mod_id:
                     return _ModMeta(id=mod_id, version=mod_ver,
                                     filename=filename, family=family,

@@ -143,8 +143,20 @@ def _mods_stamp(inst) -> int:
 
 def _settings_sig(settings: dict | None) -> tuple:
     s = settings or {}
+    # round-261：体检会读写 java_force / disable_explicit_gc 等字段，
+    # 它们变化必须让首页摘要重新计算；否则修复完 90s 内仍显示旧问题。
     return (s.get("ram_mb"), s.get("java_auto"), s.get("java_path"),
-            s.get("jvm_preset"))
+            s.get("jvm_preset"), s.get("java_force"),
+            s.get("java_force_incompatible"),
+            s.get("perf_disable_explicit_gc"), s.get("perf_g1gc"))
+
+
+def invalidate(inst_id: str | None = None) -> None:
+    """精确失效首页体检缓存；不传 id 清空全部（装 Java / 切主题等全局变更）。"""
+    if inst_id:
+        _HEALTH_CACHE.pop(str(inst_id), None)
+    else:
+        _HEALTH_CACHE.clear()
 
 
 def scan_health_cached(inst, settings: dict | None = None) -> dict:
@@ -152,11 +164,33 @@ def scan_health_cached(inst, settings: dict | None = None) -> dict:
     from .instance_health import scan_health
 
     settings = settings or {}
-    key = (getattr(inst, "id", ""), getattr(inst, "mc_dir", ""),
+    from . import health_ignore
+
+    inst_id = str(getattr(inst, "id", "") or "")
+    mc_dir = getattr(inst, "mc_dir", "") or ""
+    vid = (getattr(inst, "version_id", "") or ""
+           or getattr(inst, "game_version", "") or "")
+    # 版本 json 的存在性/时间戳进指纹：客户端下载完成后不用等 TTL 过期。
+    vj = ""
+    if mc_dir and vid:
+        for cand in (os.path.join(mc_dir, "versions", vid, f"{vid}.json"),
+                     os.path.join(mc_dir, f"{vid}.json")):
+            if os.path.isfile(cand):
+                try:
+                    vj = f"{cand}:{os.stat(cand).st_mtime_ns}"
+                except OSError:
+                    vj = cand
+                break
+    key = (inst_id, mc_dir,
            _mods_stamp(inst), _settings_sig(settings),
            getattr(inst, "java_path", ""), getattr(inst, "ram_mb", 0),
            getattr(inst, "jvm_preset", ""), getattr(inst, "jvm_args", ""),
-           getattr(inst, "game_args", ""), getattr(inst, "perf_g1gc", True))
+           getattr(inst, "game_args", ""), getattr(inst, "perf_g1gc", True),
+           getattr(inst, "perf_disable_explicit_gc", False),
+           getattr(inst, "java_force", False),
+           getattr(inst, "version_id", ""), getattr(inst, "loader", ""),
+           getattr(inst, "game_version", ""), vj,
+           health_ignore.revision(inst_id))
     now = time.time()
     hit = _HEALTH_CACHE.get(key[0])
     if hit is not None and hit[0] > now and hit[1] == key:

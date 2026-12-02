@@ -34,9 +34,12 @@ def signature(inst_id: str, finding: Any) -> str:
     meta = getattr(finding, "meta", None)
     if not isinstance(meta, dict):
         meta = {}
-    # 只取有辨识度的键，避免时间戳/路径这类易变字段让签名漂移
+    # 只取有辨识度的键，避免时间戳/路径这类易变字段让签名漂移。
+    # round-261：mod_id / server+port 决定「是哪一条」，缺了它们会导致忽略
+    # 一条 a.jar 的 loader_mismatch 把 b.jar 的真问题一起屏蔽。
     keys = ("loader", "version", "base", "dep", "need", "jar", "id",
-            "filename", "project_id", "source", "kind")
+            "filename", "project_id", "source", "kind",
+            "mod_id", "family", "inst_loader", "server", "port")
     parts = [f"{k}={meta[k]}" for k in keys
              if k in meta and meta[k] not in (None, "")]
     raw = "|".join([kind] + sorted(parts))
@@ -119,3 +122,23 @@ def clear_instance(inst_id: str) -> int:
 
 def ignored_count(inst_id: str) -> int:
     return len(load().get(inst_id, {}))
+
+
+def revision(inst_id: str = "") -> int:
+    """忽略表变更指纹：用于首页体检缓存失效（round-261）。
+
+    取最新一条的 ``at``（秒级）；同一秒内多次变更再叠加条目数，保证
+    "忽略/恢复忽略" 后缓存 key 一定变化。读失败按 0 处理，不影响体检。
+    """
+    try:
+        data = load()
+        buckets = ([data.get(str(inst_id), {})] if inst_id
+                   else list(data.values()))
+        stamp = 0
+        for bucket in buckets:
+            for value in bucket.values():
+                if isinstance(value, dict):
+                    stamp = max(stamp, int(value.get("at") or 0))
+        return stamp + sum(len(b) for b in buckets)
+    except Exception:  # noqa: BLE001
+        return 0

@@ -1258,11 +1258,42 @@ class StorePage(QWidget):
         dl.setIconSize(QSize(16, 16))
         lay.addWidget(dl)
 
+        # round-261：记住这张卡的 project_id，下载完成后原地刷「已安装」
+        # 标识（只改按钮文字/状态，不重建卡片，避开 round-258 几何回归）。
+        card._store_pid = str(m.get("project_id", "") or "")
         # round-66 / round-120：两种源的卡片点击都进详情页（全部版本 / 翻译 /
         # 按版本下载）。下载/安装按钮会消费鼠标事件，不会误触卡片的点击打开。
         card.setCursor(Qt.PointingHandCursor)
         card.mousePressEvent = lambda _e, m=m: self._open_detail(m)
         return card
+
+    def _mark_card_installed(self, pid: str) -> None:
+        """下载完成后把对应卡片标成「已安装」（round-261 状态刷新）。
+
+        只改下载按钮的文字/可用态和加一个绿色 tag —— 不 takeAt、不重建
+        布局，避免 round-258 那种 ElidedLabel 同步几何回归。
+        """
+        if not pid:
+            return
+        try:
+            lay = getattr(self, "_vbox", None)
+            if lay is None:
+                return
+            for i in range(lay.count()):
+                w = lay.itemAt(i).widget()
+                if w is None or getattr(w, "_store_pid", "") != pid:
+                    continue
+                if getattr(w, "_store_installed", False):
+                    continue
+                for btn in w.findChildren(QPushButton):
+                    if btn.text() in (t("store.download"), t("store.install")):
+                        btn.setText(t("store.installed_tag"))
+                        btn.setEnabled(False)
+                        btn.setStyleSheet(
+                            f"color:{COLORS['success']};")
+                w._store_installed = True
+        except (RuntimeError, AttributeError):
+            pass
 
     def _current_inst(self):
         """当前目标实例（页头下拉选中的那个）。"""
@@ -1497,6 +1528,14 @@ class StorePage(QWidget):
                     })
                 mod_sources.record(inst, entries)
             except Exception:  # noqa: BLE001 - 记录失败不影响下载结果
+                pass
+            # round-261：记录来源后原地刷新列表卡片的「已安装」标识 ——
+            # 旧实现下载完只落库、不刷新，卡片按钮一直显示「下载」，
+            # 玩家会以为没装上又下一次。
+            try:
+                for item in manifest:
+                    self._mark_card_installed(str(item.get("project_id") or ""))
+            except Exception:  # noqa: BLE001 - 刷新失败不影响下载结果
                 pass
         # 只清「仍属于本次下载」的槽位：B 在途时 A 迟到完成，不能把 B 的
         # 快照指针抹掉（下一轮 _download 本来就会新建一份）。

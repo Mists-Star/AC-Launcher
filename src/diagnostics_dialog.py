@@ -162,7 +162,21 @@ class DiagnosticsDialog(QDialog):
         self._worker.error.connect(lambda e: self._on_error(str(e)))
         self._worker.start()
 
+    def _alive(self) -> bool:
+        """Worker 回调落地前确认对话框控件还活着（round-261）。
+
+        repair → run() 会串多个 worker；关窗后迟到的 finished/error 若仍写
+        ``self._status`` / ``self.list_lay`` 会打到已销毁的 C++ 对象。
+        """
+        try:
+            from shiboken6 import isValid
+            return isValid(getattr(self, "_status", None))
+        except Exception:  # noqa: BLE001 - 探针失败就按活着处理
+            return True
+
     def _on_done(self, results: list[diag.CheckResult]) -> None:
+        if not self._alive():
+            return
         # UI-state check touches live widgets → must run on the GUI thread.
         try:
             ui_r = diag.check_ui_state_now()
@@ -174,6 +188,8 @@ class DiagnosticsDialog(QDialog):
         self._set_running(False)
 
     def _on_error(self, err: str) -> None:
+        if not self._alive():
+            return
         self._status.showMessage("Diagnostics error: " + err)
         self._set_running(False)
 
@@ -222,11 +238,15 @@ class DiagnosticsDialog(QDialog):
         self._worker = Worker(sb.build_support_bundle, path, self._last_results)
 
         def _done(saved: str) -> None:
+            if not self._alive():
+                return
             self._set_running(False)
             self._status.showMessage("")
             info(self, t("diag.bundle"), t("diag.bundle.ok", path=saved))
 
         def _fail(e) -> None:
+            if not self._alive():
+                return
             self._set_running(False)
             self._status.showMessage(t("diag.bundle.fail", e=str(e)))
 
@@ -244,15 +264,20 @@ class DiagnosticsDialog(QDialog):
         self._worker = Worker(diag.repair, cid)
 
         def _done(msg: str) -> None:
+            if not self._alive():
+                return
             self._set_running(False)
             info(self, t("diag.title"), msg)
             self.run()
 
+        def _fail(e) -> None:
+            if not self._alive():
+                return
+            self._set_running(False)
+            self._status.showMessage(t("diag.repair.fail", e=str(e)))
+
         self._worker.finished.connect(_done)
-        self._worker.error.connect(
-            lambda e: (self._set_running(False),
-                       self._status.showMessage(t("diag.repair.fail", e=str(e))))
-        )
+        self._worker.error.connect(_fail)
         self._worker.start()
 
     def repair_all(self) -> None:
@@ -263,14 +288,19 @@ class DiagnosticsDialog(QDialog):
         self._worker = Worker(diag.repair_all)
 
         def _done(msgs: list[str]) -> None:
+            if not self._alive():
+                return
             self._set_running(False)
             if msgs:
                 info(self, t("diag.title"), "\n".join(msgs))
             self.run()
 
+        def _fail(e) -> None:
+            if not self._alive():
+                return
+            self._set_running(False)
+            self._status.showMessage(t("diag.repair.fail", e=str(e)))
+
         self._worker.finished.connect(_done)
-        self._worker.error.connect(
-            lambda e: (self._set_running(False),
-                       self._status.showMessage(t("diag.repair.fail", e=str(e))))
-        )
+        self._worker.error.connect(_fail)
         self._worker.start()

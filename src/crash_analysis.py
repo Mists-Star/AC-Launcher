@@ -15,6 +15,8 @@ import os
 import re
 from dataclasses import dataclass, field
 
+from .core.mod_meta import is_builtin, parse_forge_mods_toml
+
 SEV_CRITICAL = "critical"
 SEV_WARNING = "warning"
 SEV_INFO = "info"
@@ -184,14 +186,17 @@ def guess_culprit(text: str, mods_dir: str = "") -> str:
             real_jars = set()
 
     def _clean(value: str) -> str:
-        v = (value or "").strip().strip("\"'`")
-        v = v.split(",")[0].split(":")[0].strip()
+        v = (value or "").strip().strip("\"'`").split(",")[0].strip()
         if not v:
             return ""
-        base = os.path.basename(v.replace("\\", "/"))
-        if base.lower().endswith(".jar"):
-            return base
-        return base
+        # round-261：Windows 日志常见 ``Mod File: C:\mc\mods\sodium.jar``。
+        # 旧写法先 split(":") 把盘符切掉，元凶只剩 "C"。盘符路径要先保住
+        # 整串再取 basename；只有 mod id 形式（a:b）才按冒号截断。
+        if re.match(r"^[A-Za-z]:[\\/]", v):
+            path = v
+        else:
+            path = v.split(":")[0]
+        return os.path.basename(path.replace("\\", "/")).strip()
 
     for rx in _CULPRIT_PATTERNS:
         for m in rx.finditer(text):
@@ -450,15 +455,17 @@ def _manifest_from_zip(z) -> dict | None:
             text = z.read("META-INF/mods.toml").decode("utf-8", "replace")
         except Exception:  # noqa: BLE001
             return None
-        mod_id = _toml_attr(text, "modId")
-        deps = re.findall(r"^\s*modId\s*=\s*\"([^\"]+)\"", text, re.MULTILINE)
-        deps = [d for d in deps if d and d != mod_id]
+        # round-261：与 mod_check 共用 Forge 解析（mandatory=true 是硬依赖，
+        # mandatory=false / type=optional 不是）；provides 也要参与「已装」判定。
+        info = parse_forge_mods_toml(text)
+        mod_id = info["mod_id"] or _toml_attr(text, "modId")
+        deps = list(info["deps"])
         return {
             "mod_id": mod_id or "",
             "name": _toml_attr(text, "displayName") or mod_id or "",
-            "version": _toml_attr(text, "version"),
+            "version": info["version"] or _toml_attr(text, "version"),
             "depends": deps,
-            "provides": [],
+            "provides": list(info["provides"]),
         }
     return None
 
@@ -492,9 +499,9 @@ def find_missing_dependencies(inst) -> list[str]:
             cid = canonical_id(dep)
             if not cid or cid in present or cid in missing:
                 continue
-            # skip known "always-present" ids that aren't mods
-            if cid in ("minecraft", "java", "fabricloader", "forge",
-                       "neoforge", "quilt-loader", "fabric-api-base"):
+            # skip known "always-present" ids that aren't mods (round-261:
+            # 与 mod_check / mod_repair 共用同一份集合)
+            if is_builtin(dep) or is_builtin(cid):
                 continue
             missing.add(cid)
     # drop deps that ARE provided by another installed mod id

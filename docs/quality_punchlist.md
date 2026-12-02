@@ -2136,3 +2136,40 @@ CF `_seen` 按 project_id 去重、`.part` 策略不统一、启动前只提示�
 
 **未动、留后续批次**：§三十六批次 3（事务/生命周期）、批次 4（收口），
 以及 §三十七 D 列的「施工图没覆盖的老账」（建议批次 5）。
+
+## 四十、round-261 施工记录（2026-12-02，用户「查所有侦察和体检状态刷新准确度/合理度」）
+
+> 两路只读审计（判据准确度 / 刷新链路）共 43 条发现，物理探针验证 9 项高优先级。
+> 7 项确证、2 项为口径分裂旁证，全部落地。范围：体检判据 + 状态刷新，不动下载/启动核心。
+
+### A 组 判据准确度
+
+| # | 文件 | 问题（探针证据） | 修法 |
+|---|---|---|---|
+| A | `src/core/mod_check.py` / `mod_repair.py` / `crash_analysis.py` / 新 `mod_meta.py` | Forge `mandatory=true` 无 `type` 时体检当必需、崩溃分析 `mods.toml` 正则把 optional 也算必需、内置 id 三处各写一份 | 新建 `mod_meta` 共享解析：`_hard_required()` 认 mandatory、`forge_provides()`、`is_builtin()`；三处统一 import |
+| B | `src/crash_analysis.py` | `guess_culprit._clean` 先 `split(":")` → `C:\mc\mods\sodium.jar` 变 `C`，元凶显示不出来 | 认盘符后跳过冒号再取 basename |
+| C/D | `src/core/health_ignore.py` / `instance_health.py` | 忽略签名只 12 键，不同 mod_id 的同类 finding 共用签名；`quick_check` 出口不认忽略清单 | `signature` 加 mod_id/server/port 等；抽 `filter_ignored()` 统一 `scan_health`/`quick_check` 出口，计数按过滤后回填 |
+| E/F | `src/core/home_summary.py` / `instance_health.py` | 缓存 key 不含 `perf_disable_explicit_gc`/`java_force`/版本 json mtime/忽略 revision；>60 jar 跳过缺 finding 假装「全正常」 | key 补齐 7 字段 + `health_ignore.revision()`；深扫跳过产 `scan_skipped`（中英 i18n）；`fixable` 排除 install 类 |
+| G | `src/core/java.py` / `instance_editor.py` / i18n | 表外 Java 路径按文件名猜版本，体检当实测误报、编辑器/体检/启动三处口径打架 | `java_major_with_source()` 标 scan/path/unknown；`java_plan` 带 `major_source`，编辑器显示「推断」；表外路径体检不报不兼容；装 Java 联动失效首页缓存 |
+
+### B 组 状态刷新链路
+
+| # | 位置 | 问题 | 修法 |
+|---|---|---|---|
+| B1 | `MainWindow._on_instance_updated` + 各终态 | 通道只管图标/收藏，不失效体检缓存；编辑器改 Java/内存、装删模组、下载、账号、Java 装完首页仍显示修前状态 | 通道先 `home_summary.invalidate(inst_id)` 再刷首页，所有终态统一走它 |
+| B2 | `mod_check_dialog.HealthPanel` | 修复/忽略后只 `_rescan()`，实例页/首页不知情 | 加 `changed` 信号，5 个终态发通知；嵌入式→实例页、窗口壳→主窗，不双刷 |
+| B3 | `pages_browse._mark_card_installed` | 资源中心下载完只落来源库，卡片按钮仍显示「下载」 | 下载完按 pid 原地标「已安装」（只改按钮文字/禁用态，不碰布局几何） |
+| B4 | `diagnostics_dialog._alive` | Worker 关窗后迟到回调写已销毁控件 | finished/error 全加 `_alive()` 门禁；**回归抓出 `_alive` 被误写 `@staticmethod` 导致门禁无效，已改为实例方法** |
+| B5 | 扫描面板两处关闭 + `_retheme_apply` | 面板关闭未 shutdown；留意行圆点内联色不随主题刷 | 关面板先 `shutdown()` 再删；`_AttentionRow.retheme()` 随主题刷新 |
+
+**验证**：新增 `tests/test_round261_accuracy.py` **23 PASS / 0 FAIL**（9 项物理探针
+转正式断言 + B 组刷新链路），已注册 `regress.py`。开工基线全量 regress
+**77 通过 / 34 历史噪音**，改后 **76 通过 / 36 失败**；多出的 2 项
+（`round-255` QPainter::end、`round-256` propagateSizeHints）单跑确认是离屏
+Qt teardown 噪音（`test_round255_effects_perf` 11/0、`test_round256_versions_filter`
+连跑 3 次 22/0），其余 34 项失败集合与基线逐项 diff 完全一致，无新回归。
+编译全过、`git diff --check` 通过。本轮不碰下载/启动核心，几何敏感项
+（`test_round218` / `test_round260_batch2` 几何断言）全过。
+
+**未动、留后续批次**：§三十六批次 3（事务/生命周期）、批次 4（收口），
+以及 §三十七 D 列的「施工图没覆盖的老账」（建议批次 5）。

@@ -221,7 +221,16 @@ def _check_perf_mods(inst, settings) -> list[Finding]:
     if not names:
         return findings      # 零模组：不报，避免给纯原版玩家刷提示
     if len(names) > _MAX_SCAN_JARS:
-        return findings      # 模组过多（与 scan_mod_manifests 一致跳过）
+        # round-261：旧代码静默 return，UI 仍显示"检查了 N 个模组"，让人
+        # 误以为渲染冲突/性能项也查过了。这里显式产出一条 info 说明边界。
+        findings.append(Finding(
+            kind="scan_skipped", severity=SEV_INFO,
+            title="health.kind.scan_skipped",
+            reason="health.reason.scan_skipped",
+            suggestion="health.fix.scan_skipped",
+            filenames=[],
+            meta={"count": len(names), "max": _MAX_SCAN_JARS}))
+        return findings
 
     ids = _installed_ids(inst)
     if not ids:
@@ -393,6 +402,18 @@ def _check_java(inst, settings) -> list[Finding]:
     if eff_path:
         javas = scan_javas()
         major = _java_major_for(javas, eff_path)
+        if not major:
+            # round-261：编辑器会把路径名推断的版本显示成「约 Java N」，
+            # 体检不应沉默到让人以为是已验证；但也不把它当事实报错，只给 Info。
+            from .java import java_major_with_source
+            guessed, source = java_major_with_source(eff_path)
+            if source == "path" and need and not force:
+                findings.append(Finding(
+                    kind="java_unverified", severity=SEV_INFO,
+                    title="health.kind.java_unverified",
+                    reason="health.reason.java_unverified",
+                    suggestion="health.fix.java_unverified",
+                    meta={"need": need, "major": guessed, "path": eff_path}))
         # 只有能从扫描结果确认版本、且确实不兼容时才报（路径不在扫描表里
         # 说明是玩家手填的 JDK，不运行无法得知版本 → 不误报）。
         if major and not is_java_compatible(need, major):
@@ -494,6 +515,25 @@ def _check_launch_args(inst) -> list[Finding]:
 # --------------------------------------------------------------------------- #
 # public API
 # --------------------------------------------------------------------------- #
+def filter_ignored(inst, findings: list) -> tuple[list, int]:
+    """统一应用「忽略误报」清单，返回 (剩余 findings, 忽略条数)。
+
+    round-261：此前只有 ``scan_health`` 走这里，首页 ``quick_check`` 绕过了，
+    于是"忽略一处生效处处生效"在部分实例上是假的。任何体检入口的结果在
+    对外暴露前都应过这一道。
+    """
+    inst_id = str(getattr(inst, "id", "") or "")
+    if not inst_id or not findings:
+        return list(findings or []), 0
+    try:
+        from . import health_ignore
+        kept = [f for f in findings
+                if not health_ignore.is_ignored(inst_id, f)]
+        return kept, len(findings) - len(kept)
+    except Exception:  # noqa: BLE001 - 忽略表坏了也要正常显示体检
+        return list(findings), 0
+
+
 def scan_health(inst, settings: dict | None = None) -> dict:
     """对实例做一次完整体检，返回分区结果 + 计数 + 可修复数。
 
@@ -521,33 +561,29 @@ def scan_health(inst, settings: dict | None = None) -> dict:
     groups = [{"key": k, "findings": fs} for k, fs in sections if fs]
     findings = [f for _k, fs in sections for f in fs]
 
-    # round-248：过滤玩家主动忽略的误报。所有体检入口（弹窗/页内/首页摘要）
-    # 都走这里，忽略一处生效处处生效。计数按过滤后的算，避免"报 3 项却只
-    # 显示 2 张卡"。
-    inst_id = str(getattr(inst, "id", "") or "")
-    ignored = 0
-    if inst_id:
-        try:
-            from . import health_ignore
-            before = len(findings)
-            findings = [f for f in findings
-                        if not health_ignore.is_ignored(inst_id, f)]
-            ignored = before - len(findings)
-            if ignored:
-                groups = [
-                    {"key": g["key"],
-                     "findings": [f for f in g["findings"]
-                                  if not health_ignore.is_ignored(inst_id, f)]}
-                    for g in groups
-                ]
-                groups = [g for g in groups if g["findings"]]
-        except Exception:  # noqa: BLE001 - 忽略表坏了也要正常显示体检
-            pass
+    # round-248 / 261：过滤玩家主动忽略的误报。所有体检入口（弹窗/页内/
+    # 首页摘要）都走同一道过滤；计数按过滤后的算，避免"报 3 项却只显示 2 张卡"。
+    findings, ignored = filter_ignored(inst, findings)
+    if ignored:
+        kept_ids = {id(f) for f in findings}
+        groups = [{"key": g["key"],
+                   "findings": [f for f in g["findings"] if id(f) in kept_ids]}
+                  for g in groups]
+        groups = [g for g in groups if g["findings"]]
 
     n_crit = sum(1 for f in findings if f.severity == SEV_CRITICAL)
     n_warn = sum(1 for f in findings if f.severity == SEV_WARNING)
     n_info = len(findings) - n_crit - n_warn
-    fixable = sum(1 for f in findings if f.fix)
+    # round-261：install 类 fix 由 HealthDialog 走网络安装，apply_fix/_fix_all
+    # 执行不了。旧口径把它们也算进「一键修复」，点批量修却提示无可修项。
+    _local_fixes = [f.fix for f in findings
+                    if isinstance(f.fix, dict)
+                    and f.fix.get("safety") == FIX_SAFE
+                    and f.fix.get("mode") != "install"]
+    fixable = len(_local_fixes)
+    installable = sum(1 for f in findings
+                      if isinstance(f.fix, dict)
+                      and f.fix.get("mode") == "install")
     return {
         "findings": findings,
         "groups": groups,
@@ -556,6 +592,7 @@ def scan_health(inst, settings: dict | None = None) -> dict:
         "info": n_info,
         "scanned": (conflict or {}).get("scanned", 0),
         "fixable": fixable,
+        "installable": installable,
         "ignored": ignored,
     }
 
@@ -573,6 +610,9 @@ def quick_check(inst, settings: dict | None = None) -> list[Finding]:
                        else fn(inst))
         except Exception:  # noqa: BLE001 - 单项检查失败绝不影响整体
             continue
+    # round-261：快检是首页摘要的数据源，也必须尊重忽略清单，否则玩家
+    # 在体检页忽略后，首页仍反复提示同一条误报。
+    out, _ = filter_ignored(inst, out)
     return out
 
 
