@@ -634,6 +634,8 @@ class InstancesManager:
         self._trash_index_path = os.path.join(self._trash_dir, "index.json")
         self._instances: dict[str, Instance] = {}
         self._current: Optional[str] = None
+        # §三十六 D#2：当前实例切换的观察者（非 Qt 回调，见 set_current）
+        self._current_changed_cbs: list = []
         # 已从 <id>.json 补齐全量字段的实例（其余仅摘要字段在内存）
         self._full_ids: set[str] = set()
         self._load()
@@ -1413,8 +1415,24 @@ class InstancesManager:
 
     def set_current(self, instance_id: str) -> None:
         if instance_id in self._instances:
+            changed = instance_id != self._current
             self._current = instance_id
             self._persist()  # 只重写索引（current 变）
+            # §三十六 D#2：首页/商店等处会**直接**调 manager.set_current()，
+            # 绕过实例页的 current_changed 信号 → 其它页面仍指向旧实例。
+            # manager 不依赖 Qt（CLI/测试也用），这里用轻量回调统一通知；
+            # 主窗构造时注册一次，覆盖所有调用路径。
+            if changed:
+                for cb in list(self._current_changed_cbs):
+                    try:
+                        cb(instance_id)
+                    except Exception:  # noqa: BLE001 - 观察者失败不影响切实例
+                        pass
+
+    def on_current_changed(self, cb) -> None:
+        """注册「当前实例已切换」回调（非 Qt，供 UI 层接信号）。"""
+        if callable(cb) and cb not in self._current_changed_cbs:
+            self._current_changed_cbs.append(cb)
 
 
 # module-level singleton (one manager per process)

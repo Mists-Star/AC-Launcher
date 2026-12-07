@@ -2038,6 +2038,10 @@ class MainWindow(QMainWindow):
         _boot_trace("2 icon ok")
 
         self.inst_mgr = manager()
+        # §三十六 D#2：首页/商店会直接调 inst_mgr.set_current()，绕过实例页的
+        # current_changed 信号。在 manager 层挂统一回调，任何调用路径切当前实例
+        # 都刷新其它页面；实例页自己那条信号保留（它连的是同一处理函数）。
+        self.inst_mgr.on_current_changed(self._on_current_changed)
         _boot_trace("3 inst_mgr ok")
         self.accounts_manager = accounts_manager()
         self.current_account = self.accounts_manager.current()
@@ -2871,6 +2875,13 @@ class MainWindow(QMainWindow):
         step()
 
     def _on_current_changed(self, _id: str):
+        # §三十六 D#2：manager 回调 + 实例页信号都会走到这里，同一实例重复
+        # 触发时跳过（两次壁纸重套会闪）。构造早期 home 尚未建立也要跳过。
+        if _id == getattr(self, "_last_current_notified", None):
+            return
+        self._last_current_notified = _id
+        if not hasattr(self, "home"):
+            return
         if getattr(self, "mods_page", None) is not None:
             self.mods_page.refresh()
         self.home._refresh()

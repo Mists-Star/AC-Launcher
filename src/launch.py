@@ -27,6 +27,31 @@ __all__ = ["find_java", "build_options", "get_command", "launch_process", "launc
 
 # round-55 JVM 参数预设「Aikar 优化」组（对齐主流预设里社区推荐的 Aikar 调优，
 # 多数整合包作者亦沿用此组）。带引号的参数交给 JVM 前由 shlex 保持完整。
+def _resolve_heap_conflict(generated: list[str], custom: list[str]) -> list[str]:
+    """玩家自定义堆参数优先：剔除生成的 -Xmx/-Xms 中被覆盖的那一项。
+
+    §十六老账：原来无条件把生成的 ``-Xmx{ram}M -Xms{ram/2}M`` 放前面、玩家
+    ``-Xmx2G`` 放后面——JVM 取最后的 -Xmx，但 -Xms 仍是 ram/2，ram=8192 时
+    得到 ``-Xms4096M -Xmx2G``，直接拒绝启动且 UI 无提示。
+
+    只处理 ``-Xmx<size>`` / ``-Xms<size>`` 两种前缀形式（大小写不敏感）；
+    玩家没写的那一项保留生成值。若玩家写的是 ``-XX:MaxHeapSize`` 等其它形式，
+    不做推断——那是玩家显式接管，交给 JVM 自己判断。
+    """
+    has_xmx = any(a[:4].lower() == "-xmx" and len(a) > 4 for a in custom)
+    has_xms = any(a[:4].lower() == "-xms" and len(a) > 4 for a in custom)
+    if not has_xmx and not has_xms:
+        return generated + custom
+    # 玩家覆盖 Xmx 时，生成的 Xms 是按**旧 Xmx** 算的（ram/2），留着照样
+    # Xms > Xmx → 冲突。必须一起剔除，让 JVM 自己按新堆算初始堆。
+    # 只写 Xms 则保留生成的 Xmx（分配量仍是我们在管），只剔除旧 Xms。
+    drop_xms = has_xms or has_xmx
+    kept = [a for a in generated
+            if not ((has_xmx and a[:4].lower() == "-xmx")
+                    or (drop_xms and a[:4].lower() == "-xms"))]
+    return kept + custom
+
+
 _AIKAR_FLAGS = [
     "-XX:+UseG1GC",
     "-XX:+UnlockExperimentalVMOptions",
@@ -297,7 +322,11 @@ def build_options(
             ]
     if jvm_args and jvm_args.strip():
         # round-34 加固引号语义；round-226 换 split_args 保留 Windows 路径反斜杠。
-        opts["jvmArguments"] += split_args(jvm_args)
+        custom = split_args(jvm_args)
+        # §十六 Xms/Xmx 冲突：玩家在自定义 JVM 参数里写 -Xmx2G 时，若还留着
+        # 按 ram_mb 生成的 -Xms4096M，JVM 直接拒绝启动（Xms > Xmx）。玩家
+        # 显式写的堆参数优先，我们生成的那一段按对应项剔除。
+        opts["jvmArguments"] = _resolve_heap_conflict(opts["jvmArguments"], custom)
     # round-53 实例级渲染器（对齐主流「版本设置→渲染器」）：
     #   software = 软件 OpenGL 兜底（老显卡 / 虚拟机黑屏 / 缺驱动）；
     #   legacy   = 旧驱动兼容（关共享上下文，LWJGL2 版本防切换卡死）。

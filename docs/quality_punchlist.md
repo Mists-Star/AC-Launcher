@@ -2228,3 +2228,30 @@ compileall 全过。
 可在下次收到 OOM 报告时再做；方案 D 保持不做，除非有实测证据。
 门禁 concurrency 坑：并发跑 regress + smoke 会让两个 smoke 进程互卡，
 后续门禁一律串行。
+
+## 四十三、round-262 批次5 第一批（2026-12-07，用户「继续」）
+
+> 范围：§三十七 D 列老账里挑判据明确、纯逻辑、低风险的三条。需真实样本/
+> 专项的条目（needs_convert、dl_gate 锁泄漏、卡顿 9 项、Java 四套判据、
+> 4 份 cfg 快照等）不在本批，避免臆断改动。
+
+| # | 位置 | 改动 |
+|---|---|---|
+| 1 | `src/launch.py` | 新增 `_resolve_heap_conflict(generated, custom)`：玩家自定义 `-Xmx`/`-Xms` 优先，生成项按覆盖情况剔除。关键细节：覆盖 Xmx 时**必须连旧 Xms 一起剔除**（旧 Xms 按旧 Xmx 算，留着照样 Xms>Xmx）；只写 Xms 则保留生成 Xmx。大小写不敏感、玩家原值原样保留 |
+| 2 | `src/instances.py` + `src/main_window.py` | `InstancesManager` 加非 Qt 的 `on_current_changed` 回调（manager 也被 CLI/测试用，不能强依赖 Qt）；`set_current` 真切换才通知；主窗构造注册一次指向 `_on_current_changed`，覆盖首页 `main_window.py:2903` / 商店 `pages_browse.py:1663` / 实例页 `pages_instances.py:2947` 等所有直接调用路径。`_on_current_changed` 加同 id 去重（两路信号都会到，重复会闪壁纸） |
+| 3 | `src/modpack_import.py` | `_record_pack_sources` 用 `project_ids` 按 manifest `fileName` 反查 project_id（`project_ids` 值是 f dict）；匹配不上的留空，不编造 id 污染更新检测 |
+
+**验证**：`tests/test_round262_batch5.py` 17 PASS / 0 FAIL（含回调异常隔离、
+set_current 同 id 不重复通知、参数列表不被就地修改、大小写参数、来源反查
+未匹配留空）。相邻批次全绿。
+
+**未做（留专项，需真实样本/谨慎设计）**：
+- `needs_convert`：i18n `scan.note_mmc_convert` / `scan.import_warn_convert`
+  仍承诺「首次启动自动重建」，但启动链路零消费、`reconstruct` 仅
+  `pages_instances.py:2556` 手动按钮调、`instance_rebuild.py:219` 无条件清标志。
+  修法要么启动前接 reconstruct（会改 version/loader 并落盘），要么导入时
+  当场转换 + 改文案——都要 MMC/Prism 样本验收，不臆断。
+- dl_gate 锁泄漏、loader_swap 半成品、mrpack 备份不还原、`_resume_mll_download`
+  零校验、mod_updater 三种错、Java 四套判据统一、4 份 cfg 快照 merge-on-write。
+- §三十二 5 条专项（mll 继承、Prism patches、Java 深扫取消、Qt 翻译写死
+  zh_CN、具名崩溃规则表）与 §三十三/三十四卡顿 9 项。

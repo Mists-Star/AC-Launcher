@@ -264,11 +264,27 @@ def _record_pack_sources(inst, source: str, title: str = "",
              if n.lower().endswith((".jar", ".jar.disabled"))]
     if not names:
         return 0
+    # §三十六 D#3：原来这里收了 project_ids 却硬写 project_id/slug 为空，
+    # CF 整合包所有 jar 的来源都丢了（round-197「精确来源」承诺落空）。
+    # 按 manifest 声明的 fileName 反查 project_id；下载器可能改名，匹配不
+    # 上就留空（宁可没有，也不编造一个错的 project_id 污染更新检测）。
+    by_name: dict[str, str] = {}
+    for _pid, _file in (project_ids or {}).items():
+        if not _pid:
+            continue
+        if isinstance(_file, dict):
+            _fn = _file.get("fileName") or _file.get("name") or ""
+        else:
+            _fn = str(_file)
+        _fn = os.path.basename(str(_fn)).strip().lower()
+        if _fn:
+            by_name[_fn] = str(_pid)
+
     entries = []
     for n in names:
         entries.append({
             "filename": n,
-            "project_id": "",
+            "project_id": by_name.get(n.lower(), ""),
             "slug": "",
             "title": title or "",
             "source": source,

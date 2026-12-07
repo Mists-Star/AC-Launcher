@@ -8,6 +8,38 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-262 批次5 第一批（2026-12-07）— D 列老账三条纯逻辑项
+
+从 §三十七 D 列老账里挑**判据明确、纯逻辑、低风险**的三条先做；需真实
+样本/专项的（needs_convert、dl_gate、卡顿 9 项等）留后续。
+
+- **Xms/Xmx 冲突**：`launch.py` 新增 `_resolve_heap_conflict()`。玩家在自定义
+  JVM 参数里写 `-Xmx2G` 时，原来仍留着按 `ram_mb` 生成的 `-Xms4096M`
+  → `-Xms4096M -Xmx2G` 被 JVM 拒绝启动。现在玩家显式写的堆参数优先：
+  覆盖 Xmx 时连旧 Xms 一起剔除（它按旧 Xmx 算），只写 Xms 则保留生成的
+  Xmx；大小写不敏感，玩家原值原样保留。
+- **首页 `set_current()` 不发信号**：`InstancesManager` 加非 Qt 的
+  `on_current_changed` 回调（CLI/测试也用这个 manager，不能强依赖 Qt），
+  `set_current` 真切换时通知；主窗构造时注册一次指向 `_on_current_changed`
+  → 首页/商店直接调 `set_current` 也能刷新其它页面。`_on_current_changed`
+  加同实例去重（manager 回调 + 实例页信号两路会到同一处，重复触发会闪壁纸）。
+- **CF 整合包来源 slug 恒空**：`_record_pack_sources` 收到 `project_ids`
+  却硬写空 project_id → round-197「精确来源」承诺落空。现在按 manifest 的
+  `fileName` 反查 project_id；下载器改名导致匹配不上的留空，不编造错误 id
+  污染更新检测。
+
+### 🔍 验证
+
+新增 `tests/test_round262_batch5.py` **17 PASS / 0 FAIL**（纯逻辑 + 临时目录
+fixture，含回调异常隔离、大小写参数、来源反查未匹配留空）。相邻批次
+1/2/3/round-261/内存推荐/test_settings_dirty 全过。全量 regress
+**81 通过 / 34 失败**（基线 79/35；+1 为新增测试，+1 为历史 teardown
+噪音漂移转 OK；失败集合从 35 降到 34，无新增失败）。
+
+**未做、留专项**：`needs_convert` 死字段（i18n 仍承诺「首次启动自动重建」，
+但启动链路零消费、`reconstruct` 仅手动按钮调；修法要么接启动链路、要么
+导入时当场转换 + 改文案，都需真实 MMC/Prism 样本）。
+
 ## round-262（2026-12-02）— 内存自动推荐（方案 A+B）
 
 用户授权「按你的想法推进」。只做 PCL 那套「按模组数给 Xmx 建议」的核心，
