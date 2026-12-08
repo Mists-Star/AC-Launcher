@@ -310,6 +310,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "status.logged_in": "已登录：{name}",
         "status.skin_fetch_failed": "未能获取正版皮肤（网络或 Mojang 限流），皮肤库中点「刷新我的皮肤」可重试",
         "status.launched": "已启动 {name}",
+        "status.launched_degraded": "已启动 {name}，但有库未补齐；若游戏闪退请在实例页点「补全文件」",
         "status.auto_close": "游戏已启动，启动器自动关闭以释放资源（{name}）",
         "status.auto_minimize": "游戏已启动，启动器已最小化到托盘；游戏退出后会自动恢复（{name}）",
         # round-107 T8 后台下载状态（状态栏）
@@ -1311,6 +1312,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "mods.copy_name_done": "已复制到剪贴板",
         "mods.empty": "这个实例还没有模组。点击「添加模组」放入 .jar 文件。",
         "mods.fail_title": "失败",
+        "mods.toggle_target_exists": "目标文件已存在，未覆盖：{name}",
         "mods.add_title": "选择模组文件",
         "mods.add_filter": "Jar 文件 (*.jar)",
         "mods.add_hint": "请先在上方选择一个实例。",
@@ -2613,6 +2615,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "status.logged_in": "Logged in: {name}",
         "status.skin_fetch_failed": "Could not fetch the premium skin (network or Mojang rate limit); retry with \"Refresh My Skin\" in the skin library",
         "status.launched": "Launched {name}",
+        "status.launched_degraded": "Launched {name}, but some libraries are missing; if it crashes, use \"Repair Files\" on the instance page",
         "status.auto_close": "Game started; launcher auto-closed to free resources ({name})",
         "status.auto_minimize": "Game started; launcher minimized to the tray and will return when the game exits ({name})",
         # round-107 T8 background download states (status bar)
@@ -3631,6 +3634,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "mods.copy_name_done": "Copied to clipboard",
         "mods.empty": "This instance has no mods yet. Click “Add Mod” to add .jar files.",
         "mods.fail_title": "Failed",
+        "mods.toggle_target_exists": "Target already exists, not overwritten: {name}",
         "mods.add_title": "Select mod files",
         "mods.add_filter": "Jar files (*.jar)",
         "mods.add_hint": "Select an instance above first.",

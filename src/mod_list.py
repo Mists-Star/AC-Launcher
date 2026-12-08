@@ -618,27 +618,48 @@ class ModListPanel(QWidget):
         self.reload()
         self.changed.emit()
 
-    def _toggle(self, path: str, want_enabled: bool) -> None:
+    @staticmethod
+    def _switch_mod_state(path: str, want_enabled: bool) -> str:
+        """启用/停用单个 jar。返回空串=成功或无需变更，否则为错误说明。
+
+        round-262 批次5b：目标已存在时**拒绝覆盖**。旧实现 ``os.replace``
+        直接盖掉同名文件——玩家目录里同时有 ``foo.jar`` 和
+        ``foo.jar.disabled`` 时启用后者会静默销毁前者（两份不同版本的同名
+        mod 经常这么放）。批量路径原来还静默吞 OSError，失败完全看不见。
+        """
+        suffix = ".disabled"
+        if want_enabled:
+            if not path.endswith(suffix):
+                return ""
+            target = path[: -len(suffix)]
+        else:
+            if path.endswith(suffix):
+                return ""
+            target = path + suffix
+        if os.path.exists(target):
+            return t("mods.toggle_target_exists", name=os.path.basename(target))
         try:
-            if want_enabled and path.endswith(".disabled"):
-                os.replace(path, path[: -len(".disabled")])
-            elif not want_enabled and not path.endswith(".disabled"):
-                os.replace(path, path + ".disabled")
+            os.replace(path, target)
         except OSError as exc:
-            warn(self, t("mods.fail_title"), str(exc))
+            return str(exc)
+        return ""
+
+    def _toggle(self, path: str, want_enabled: bool) -> None:
+        err = self._switch_mod_state(path, want_enabled)
+        if err:
+            warn(self, t("mods.fail_title"), err)
         self.reload()
         self.changed.emit()
 
     def _batch_enable(self, want: bool = True) -> None:
+        failed: list[str] = []
         for row in self._selected():
-            p = row.path
-            try:
-                if want and p.endswith(".disabled"):
-                    os.replace(p, p[: -len(".disabled")])
-                elif not want and not p.endswith(".disabled"):
-                    os.replace(p, p + ".disabled")
-            except OSError:
-                continue
+            err = self._switch_mod_state(row.path, want)
+            if err:
+                failed.append(f"{os.path.basename(row.path)}: {err}")
+        if failed:
+            warn(self, t("mods.fail_title"),
+                 "\n".join(failed[:8]) + (f"\n…另 {len(failed) - 8} 项" if len(failed) > 8 else ""))
         self.reload()
         self.changed.emit()
 

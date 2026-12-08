@@ -159,10 +159,16 @@ def update_mods(inst, updates: list[dict], *, on_progress=None) -> int:
                 try:
                     os.replace(old, os.path.join(backup_dir, u["filename"]))
                 except OSError:
+                    # round-262 批次5b：备份失败就**放弃这一条更新**。
+                    # 旧实现直接 os.remove(old)，新版 jar 还在 mods/ 里，
+                    # 于是新旧两份同 mod 的 jar 并存 → MC 重复加载 / classpath
+                    # 冲突。旧文件绝不能删：删了就再没有回退路径。
                     try:
-                        os.remove(old)
+                        if os.path.isfile(new_path):
+                            os.remove(new_path)
                     except OSError:
                         pass
+                    continue
             ok += 1
         except Exception:  # noqa: BLE001 - 单个失败不中断批量
             continue

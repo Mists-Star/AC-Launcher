@@ -160,6 +160,8 @@ SUITES = [
      "test_mem_recommend.py", "script"),
     ("D 列老账第一批（round-262）",
      "test_round262_batch5.py", "script"),
+    ("D 列老账第二批（round-262）",
+     "test_round262_batch5b.py", "script"),
 ]
 SHOTS = "shots_all.py"
 

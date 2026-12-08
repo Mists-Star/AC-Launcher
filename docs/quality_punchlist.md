@@ -2255,3 +2255,37 @@ set_current 同 id 不重复通知、参数列表不被就地修改、大小写�
   零校验、mod_updater 三种错、Java 四套判据统一、4 份 cfg 快照 merge-on-write。
 - §三十二 5 条专项（mll 继承、Prism patches、Java 深扫取消、Qt 翻译写死
   zh_CN、具名崩溃规则表）与 §三十三/三十四卡顿 9 项。
+
+## 四十四、round-262 批次5 第二批（2026-12-08，用户「我来了，继续？」）
+
+> 继续 §三十七 D 列，挑判据明确、纯逻辑、低风险的四条。需真实样本/
+> 专项的（needs_convert、dl_gate 锁泄漏、loader_swap、_resume_mll_download、
+> Java 判据统一、cfg 快照 merge、卡顿 9 项等）仍不在本批。
+
+| # | 位置 | 改动 |
+|---|---|---|
+| 1 | `src/main_window.py` `retranslate_ui` | `_pcl2_select_top()` 已通过 `_pcl2_apply_sub → _switch_stack` 切到当前子页；紧随其后的 `stack.setCurrentIndex(STACK_INDEX.get(_pcl2_active_top, 0))` 拿**顶栏 key** 查**栈索引**（命名域不同），除 settings 外全回退 0。删掉覆盖行，保留单一出口 |
+| 2 | `src/mod_updater.py` `update_mods` | 备份失败后 `os.remove(old)` 会导致新旧两份 jar 并存。改为备份失败即跳过该条：删掉刚下载的新 jar、旧文件不动、不计成功。备份成功路径不变 |
+| 3 | `src/mod_list.py` `_toggle`/`_batch_enable` | 抽 `_switch_mod_state()`：目标已存在拒绝覆盖（返回错误说明），单条 warn、批量收集后统一 warn；重复启用/停用幂等。新增 i18n 中英 `mods.toggle_target_exists` |
+| 4 | `src/launch.py` + `src/main_window.py` | `launch_instance` 返回三元组 `(proc, log_path, degraded)`；补不齐库标 `missing_libs`、补库异常标 `repair_failed`（取消仍抛 `InstallCancelled`）。主窗 lambda 传第三位，`_on_launch_done` 记 `last_session.record(id, "degraded", reason)` 而非 `"ok"`，状态栏/任务中心用新文案。正常启动仍记 ok |
+
+**验证**：新增 `tests/test_round262_batch5b.py` **28 PASS / 0 FAIL**，含
+临时目录真实文件的备份失败/成功双路径（旧 jar 字节比对、backup 落位、
+新 jar 清理）、启停用覆盖拒绝与幂等、`last_session` degraded 读写。
+测试工具的坑：同名 `retranslate_ui` 有两个（别的类 + MainWindow），
+`func_body` 原先取第一个导致假 FAIL，改为取最后一个——断言打在正确对象上，
+不是放宽判据。相邻批次 1/2/3/第一批/内存推荐/脏检测全绿。
+
+**未做（同 §四十三，留专项）**：`_prepare_natives` 的 `on_repair` 缺真实
+修复回调设计（现有 classpath 修复在其后执行，贸然传回调会重复下载）；
+needs_convert、dl_gate 锁泄漏、loader_swap、mrpack 备份不还原、
+`_resume_mll_download` 零校验、Java 四套判据、4 份 cfg 快照、卡顿 9 项。
+
+**门禁**：开工基线 regress **80 通过 / 35 失败**；最终 **79 通过 / 37 失败**，
+多出的两项为 round-219（离屏 Qt 异步按钮可用性）与 round-255（绝对耗时
+<15µs 阈值）。新旧代码各连跑 3 次 A/B：旧 1/2/2、新 0/2/2 条失败，
+两边都漂移 → 离屏噪音，非本批回归。smoke 17/17、PII 零残留、compileall 全过。
+
+**门禁并发坑（复发）**：后台跑 regress 时出现两个 regress 进程父子链
+（PPID 互指）且 stdout 0 行卡 7 分钟，清进程后前台串行重跑 2m47s 正常完成。
+结论不变：**门禁一律前台串行，不并发跑 smoke**。

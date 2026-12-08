@@ -814,7 +814,11 @@ def launch_instance(
 
     ``force_java=True``：玩家已明确要求「本次就用这个不兼容的 Java」，
     兼容性检查只提示不拦截（不再自动切换，也不抛 err.java_compat_missing）。
+
+    Returns ``(proc, log_path, degraded)``；``degraded`` 非空表示补库未补齐
+    但仍宽容启动了，UI 不能把这种「缺库秒退高风险」记成一次干净的成功。
     """
+    degraded = ""
     # round-41 玩家视角加固：实例目录被玩家删了 / 移动后点启动——
     # 给友好中文错误而不是裸 FileNotFoundError（玩家看不懂原始异常）。
     if not os.path.isdir(inst.mc_dir):
@@ -1251,6 +1255,7 @@ def launch_instance(
                 pass
         if missing:
             # 仍缺 → 重建 cmd 让补齐的库/natives 生效；宽容提示不拦截
+            degraded = "missing_libs"
             cmd = _assemble_command()
             _repair_status = callback.get("setStatus") if callback else None
             if _repair_status:
@@ -1278,6 +1283,7 @@ def launch_instance(
                 # 取消时响应被 shutdown，底层抛的是 AttributeError/ConnectionError 等
                 # 杂项异常——统一归一为 InstallCancelled，界面按「已取消」显示。
                 raise InstallCancelled("launch cancelled by user") from _e
+            degraded = "repair_failed"
         cmd = _assemble_command()
         # 修复后再扫一次：若仍有可选遗留库（如 1.8.9 的 jinput/twitch 平台包，
         # Mojang 已停供）缺失——它们不参与游戏主线程加载，JVM 会静默忽略缺失的
@@ -1365,7 +1371,8 @@ def launch_instance(
     run_hook_cmd(post_cmd, game_dir)
     # round-226：日志打开失败时 launch_process 走 PIPE 分支返回 None，
     # 此时不能再把一个根本不存在的 log_path 交给控制台 tail / 崩溃弹窗。
-    return proc, (log_path if logf is not None else None)
+    # round-262 批次5b：第三位是「补库降级」标记，主窗据此不记成干净成功。
+    return proc, (log_path if logf is not None else None), degraded
 
 
 # round-48 C：进程退出原因分类。返回 (i18n_key, kwargs)，UI 据此给出可操作提示。

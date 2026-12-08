@@ -8,6 +8,37 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-262 批次5 第二批（2026-12-08）— pcl2 导航 / 模组数据 / 启动记录
+
+继续从 D 列老账里挑判据明确的四条；`needs_convert`、`dl_gate` 锁泄漏、
+卡顿 9 项等仍留专项。
+
+- **pcl2 切语言顶栏错位**：`main_window.retranslate_ui()` 里
+  `_pcl2_select_top()` 已经按当前子页切好 stack，紧接着又用**顶栏 key**
+  （`launch`/`download`/…）去查 `STACK_INDEX`（`home`/`instances`/…），
+  除 settings 外全部回退 0 → 顶栏显示「下载」、侧栏「资源中心」、内容却是首页。
+  去掉这行覆盖，由 `_pcl2_select_top → _pcl2_apply_sub` 单一出口决定页面。
+- **模组批量更新备份失败删旧**：`mod_updater.update_mods()` 备份旧 jar 到
+  `.updates_backup/` 失败后直接 `os.remove(old)`，新版还在 `mods/` → 新旧两份
+  同 mod 的 jar 并存、MC 重复加载。现在备份失败即放弃该条：删除刚下载的新 jar、
+  旧文件绝不动、不计入成功数。
+- **模组启停用覆盖同名文件**：`mod_list._toggle/_batch_enable()` 用
+  `os.replace` 启用 `foo.jar.disabled` 时会静默盖掉已存在的 `foo.jar`
+  （两份不同版本经常这么放）；批量还吞掉 OSError。现在统一走
+  `_switch_mod_state()`：目标已存在则拒绝，中文/英文提示；批量收集失败统一报。
+- **补库失败记成干净成功**：`launch_instance()` 补不齐库仍宽容启动（设计如此），
+  但主窗 `_on_launch_done()` 无条件 `last_session.record(..., "ok")`，
+  缺库秒退被记成健康实例。返回值加第三位 `degraded`（`missing_libs` /
+  `repair_failed`），主窗据此记 `degraded` + 原因，状态栏/任务中心改用
+  「已启动但有库未补齐，闪退请点补全文件」文案；正常启动行为不变。
+
+验证：`tests/test_round262_batch5b.py` 28 PASS / 0 FAIL（含临时目录真实文件
+的备份失败/成功双路径、启停用覆盖拒绝、会话 degraded 读写）。相邻批次
+1/2/3/第一批/内存推荐/脏检测全过；全量 regress 79 通过 / 37 失败（基线
+80/35），多出的 round-219（离屏 Qt 异步）与 round-255（耗时阈值）经新旧代码
+各连跑 3 次 A/B 确认两边都漂移，非本批回归；smoke 17/17、PII 零残留、
+compileall 全过。
+
 ## round-262 批次5 第一批（2026-12-07）— D 列老账三条纯逻辑项
 
 从 §三十七 D 列老账里挑**判据明确、纯逻辑、低风险**的三条先做；需真实

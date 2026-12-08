@@ -5453,8 +5453,11 @@ class MainWindow(QMainWindow):
         if self.nav_layout == "pcl2":
             for k, b in self._pcl2_top_btns.items():
                 b.setText(t(self._pcl2_top_labels[k]))
+            # round-262 批次5b：不要再按 **顶栏 key**（launch/download/...）去查
+            # STACK_INDEX（home/instances/...）。_pcl2_select_top 内部已经通过
+            # _pcl2_apply_sub 切到当前子页；这行覆盖除 settings 外全部回退 0，
+            # 切语言后会把「下载/联机」页错误打回首页（顶栏、侧栏、内容三者不一致）。
             self._pcl2_select_top(self._pcl2_active_top)
-            self.stack.setCurrentIndex(STACK_INDEX.get(self._pcl2_active_top, 0))
         else:
             self.nav.blockSignals(True)
             self._populate_ac_nav()   # rebuilds groups + row map, resets to home
@@ -6032,12 +6035,13 @@ class MainWindow(QMainWindow):
         self._play_worker.speed.connect(self._launch_dlg.set_speed)
         self._play_worker.progress.connect(self._on_launch_progress)
         self._play_worker.progress.connect(self._launch_dlg.set_progress)
-        # launch_instance 返回 (proc, log_path)；round-34 把 proc 交给进程跟踪
+        # launch_instance 返回 (proc, log_path, degraded)；round-34 把 proc 交给进程跟踪
         self._play_worker.finished.connect(
             lambda _res: self._on_launch_done(
                 inst,
                 _res[0] if isinstance(_res, (tuple, list)) and _res else None,
-                _res[1] if isinstance(_res, (tuple, list)) and len(_res) > 1 else None))
+                _res[1] if isinstance(_res, (tuple, list)) and len(_res) > 1 else None,
+                _res[2] if isinstance(_res, (tuple, list)) and len(_res) > 2 else ""))
         self._play_worker.error.connect(self._on_launch_error)
         # round-168：取消后 worker 仍可能已 spawn 游戏进程 → 交给强杀兜底。
         _pw = self._play_worker
@@ -6069,7 +6073,7 @@ class MainWindow(QMainWindow):
         except Exception:  # noqa: BLE001
             pass
 
-    def _on_launch_done(self, inst: Instance, _proc=None, _log_path=None):
+    def _on_launch_done(self, inst: Instance, _proc=None, _log_path=None, degraded=""):
         self._unbind_status_worker(getattr(self, "_play_worker", None))
         self._progress.setVisible(False)
         self._set_speed("")
@@ -6077,20 +6081,26 @@ class MainWindow(QMainWindow):
         self._push_sources(self._launch_task_id,
                            getattr(self, "_play_worker", None),
                            getattr(self, "_launch_dlg", None))
+        _done_text = (t("status.launched_degraded", name=inst.name)
+                      if degraded else t("status.launched", name=inst.name))
         try:
             from .core.task_center import get_task_center
             if self._launch_task_id:
-                get_task_center().finish(self._launch_task_id,
-                                         t("status.launched", name=inst.name))
+                get_task_center().finish(self._launch_task_id, _done_text)
                 self._launch_task_id = ""
         except Exception:  # noqa: BLE001
             pass
         try:
             from .core import last_session
-            last_session.record(getattr(inst, "id", ""), "ok")
+            # round-262 批次5b：补库未补齐仍宽容启动时，进程起来但很可能
+            # 缺库秒退；旧实现一律 record("ok")，下次诊断把「秒退」误判成
+            # 健康实例。记成 degraded + 原因，UI 文案同时提示可点「补全文件」。
+            last_session.record(getattr(inst, "id", ""),
+                                "degraded" if degraded else "ok",
+                                str(degraded))
         except Exception:  # noqa: BLE001 - 会话记录失败不影响 UI
             pass
-        self.statusBar().showMessage(t("status.launched", name=inst.name))
+        self.statusBar().showMessage(_done_text)
         self.home.play_btn.setEnabled(True)
         # round-242：按用户最终选择分流——
         #   默认：进度框点亮「启动游戏✔」→ 停留 900ms → 自动关闭（回到原行为）；
