@@ -8,6 +8,31 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-262 P1 复扫修复（2026-12-08）— degraded 启动结果消费闭环
+
+交付后复扫发现批次5b 的 `degraded` 是**死记录**：写入侧有实现也有测试，
+但 `home_summary` 只认 `failed`/`crashed`，记录写进 json 后没有任何读取端，
+状态栏那句提示关掉就丢。本批把写入 → 存储 → 消费三段接成闭环。
+
+- **首页纳入 degraded**：`core/home_summary.diagnose_instance()` 把
+  `("failed", "crashed", "degraded")` 纳入同一提醒通道，但用独立的
+  `last_session_degraded` kind + 文案（进程确实起来了，不宜说「启动失败」）。
+  带原因时用 `home.attn.last_session_degraded`、无原因用 `_generic`，
+  `reason` 仍走 `t(title_key, **meta)` 渲染。
+- **reason 不再塞机器枚举**：`main_window._on_launch_done()` 原来传
+  `str(degraded)`（`missing_libs` / `repair_failed`），违反 `last_session.py`
+  「reason 是人读的本地化文案」契约。现在按值映射到
+  `status.degraded.missing_libs` / `repair_failed`，未知值走 `generic` 兜底。
+- **存储契约同步**：`last_session.py` 文档枚举补 `degraded`，并写明 reason
+  不得塞机器枚举；中英 i18n 各补 5 个键。
+- **回归**：新增 `tests/test_round262_degraded.py` 39 PASS / 0 FAIL，覆盖
+  写入侧源码判据、落盘读回、首页 Problem 全字段、`summarize` 进
+  `needs_attention`、老 outcome 不回归、i18n 中英对称；注册进 regress.py。
+
+验证：相邻批次（第一批 17、第二批 28、内存推荐 56、round-261 23、
+批次3 53）全过；全量 regress **83 通过 / 34 失败**（上批 81/35，无新增
+失败）；smoke OK、PII 零残留、compileall 全过。
+
 ## round-262 批次5 第二批（2026-12-08）— pcl2 导航 / 模组数据 / 启动记录
 
 继续从 D 列老账里挑判据明确的四条；`needs_convert`、`dl_gate` 锁泄漏、

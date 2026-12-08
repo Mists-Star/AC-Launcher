@@ -162,6 +162,8 @@ SUITES = [
      "test_round262_batch5.py", "script"),
     ("D 列老账第二批（round-262）",
      "test_round262_batch5b.py", "script"),
+    ("degraded 启动结果消费闭环（round-262 P1 复扫）",
+     "test_round262_degraded.py", "script"),
 ]
 SHOTS = "shots_all.py"
 

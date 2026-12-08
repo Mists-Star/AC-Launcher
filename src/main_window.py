@@ -6095,9 +6095,19 @@ class MainWindow(QMainWindow):
             # round-262 批次5b：补库未补齐仍宽容启动时，进程起来但很可能
             # 缺库秒退；旧实现一律 record("ok")，下次诊断把「秒退」误判成
             # 健康实例。记成 degraded + 原因，UI 文案同时提示可点「补全文件」。
+            # P1 复扫修复：last_session 契约要求 reason 是**本地化的人读文案**，
+            # 旧实现直接 str(degraded) 把机器枚举塞进去，首页即便读了也显示
+            # "missing_libs" 给玩家；未知值留兜底，不为难翻译。
+            _degraded_reason = ""
+            if degraded:
+                _reason_key = {
+                    "missing_libs": "status.degraded.missing_libs",
+                    "repair_failed": "status.degraded.repair_failed",
+                }.get(str(degraded), "status.degraded.generic")
+                _degraded_reason = t(_reason_key)
             last_session.record(getattr(inst, "id", ""),
                                 "degraded" if degraded else "ok",
-                                str(degraded))
+                                _degraded_reason)
         except Exception:  # noqa: BLE001 - 会话记录失败不影响 UI
             pass
         self.statusBar().showMessage(_done_text)

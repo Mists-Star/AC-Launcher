@@ -2291,3 +2291,67 @@ PII 零残留、compileall 全过。
 **门禁并发坑（复发）**：后台跑 regress 时出现两个 regress 进程父子链
 （PPID 互指）且 stdout 0 行卡 7 分钟，清进程后前台串行重跑 2m47s 正常完成。
 结论不变：**门禁一律前台串行，不并发跑 smoke**。
+
+## 四十五、交付后复扫「哪里没做好」（2026-12-08，用户「c/p 然后扫一遍」）
+
+> 只读复扫，未改业务代码。范围：最近 5 批（0cd7e41..f288ed8）全部 diff、
+> 新状态/新字段的**消费端**、i18n 新键引用、堆参数生成点、老账复发点。
+> 判据是「写了有没有人读」，不是「测试绿不绿」——单元测试只验写入侧，
+> 这几条都是测试绿但功能没闭环的典型。
+
+### P1
+
+| # | 位置 | 发现 |
+|---|---|---|
+| 1 | `main_window.py:6099` ↔ `core/home_summary.py:124` ↔ `core/last_session.py:6` | **批次5b 的 degraded 是死记录**。写入侧 `last_session.record(id, "degraded", str(degraded))`，但首页「需要留意」只认 `("failed","crashed")`，`last_session.py` 文档枚举也没登记 `degraded` → 记录写进 json 后**没有任何读取端**，状态栏那句提示关掉就没了。而且 reason 传的是机器枚举 `missing_libs`/`repair_failed`，与该文件「reason 是人读的一行原因（已本地化）」的契约相悖。修法：`diagnose_instance` 纳入 degraded + 新 i18n 文案 + reason 在写入侧本地化；`last_session.py` 文档同步枚举。 |
+
+### P2
+
+| # | 位置 | 发现 |
+|---|---|---|
+| 2 | `core/instance_health.py:595` | `installable` 统计字段新增后**零消费端**（全项目 grep 只有定义）。round-261 引入它是为了把 install 类从 `fixable` 里剥出去；口径修正本身有效，但这个字段是多余的半成品，要么接进 UI 要么删掉。 |
+| 3 | `main_window.py:2882-2884` | `_on_current_changed` 在 `home` 尚未建立时**先写了 `_last_current_notified` 再 return**；构造期若有一次切换，之后同一 id 的强制刷新会被同 id 去重吞掉。应把去重标记挪到 `home` 检查之后。 |
+| 4 | `core/mod_updater.py:161-171` + `mod_list.py:742-748` | 备份失败改为「删新 jar、跳过该条」后，失败信息没传到 UI：`_batch_update` 只收到成功数 `ok`，toast 报「已更新 N 个」，玩家选了 3 项成功 2 项时看不到有 1 项因备份失败被放弃，还要重新检查更新才知道。修法：`update_mods` 返回失败列表或加回调，UI 明确列出失败项。 |
+
+### P3（边界，暂不动）
+
+| # | 位置 | 发现 |
+|---|---|---|
+| 5 | `core/health_ignore.py:127-144` | `revision()` 用秒级 `at` + 条目数；同秒内「忽略 A → 忽略 B → 取消 A」可能出现两个不同状态共用同一 revision，令首页 90s 缓存误命中。需三步恰好落在同一秒且中间发生一次扫描，概率极低；真要修就换成单调计数器或纳秒时间戳。 |
+
+### 本轮确认安全 / 别误修
+
+- `mem.scene_*` / `mem.reason_*` 9 个新 i18n 键静态计数只 2 次，但都是**动态拼接**
+  （`settings_dialog.py:1095`、`instance_editor.py:587`、`mem_recommend.py:124`），不是死键。
+- 堆参数只有 `launch.py:300` 一处生成，统一走 `_resolve_heap_conflict`，无旁路。
+- `ram_scene` 在设置页 `_sync_ui_to_cfg` 写入、`_reason()` 回显读取，闭环。
+- 最近 5 批没有新增 TODO/FIXME/空实现；老账 §三十七 A 列 5 个高风险防回归标记仍在。
+
+### 验证
+
+纯静态复扫 + 全项目引用计数，未跑门禁（无代码改动）。以上 5 条均带可复现的
+读写两端行号，不凭猜测。
+
+## 四十六、P1 消费闭环施工记录（2026-12-08，用户「P1 单独一批做，带回归」）
+
+> 只做 §四十五 P1 一条；P2 三条（installable 死字段 / 去重标记提前 / 更新失败
+> 静默跳过）与 P3 边界项**未动**，留下一批。
+
+| 环节 | 改动 |
+|---|---|
+| 写入 | `main_window._on_launch_done()`：`missing_libs` / `repair_failed` 分别映射到 `status.degraded.missing_libs` / `.repair_failed`，未知值走 `.generic` 兜底；不再把机器枚举 `str(degraded)` 写进 reason |
+| 存储 | `last_session.py` 文档枚举补 `degraded`，写明 reason 必须本地化、不得塞机器枚举（存储格式与读写代码不变） |
+| 消费 | `home_summary.diagnose_instance()` 把 `degraded` 纳入「需要留意」：独立 `kind="last_session_degraded"` + 独立文案（带/不带 reason 各一），severity=Warning，action 指实例页；`failed`/`crashed` 分支保持原样 |
+| 文案 | i18n 中英各 5 键：`home.attn.last_session_degraded{,_generic}`、`status.degraded.{missing_libs,repair_failed,generic}` |
+
+**验证**：新增 `tests/test_round262_degraded.py` **39 PASS / 0 FAIL**，注册
+regress.py。测试覆盖三段闭环（写入侧源码判据 / 落盘读回 / 首页 Problem 全
+字段 / `summarize` 进 needs_attention / 老 outcome 不回归 / i18n 对称）。
+测试工具坑：`func_body` 截出的注释里也提到旧实现 `str(degraded)`，一刀切
+禁这个字符串会假 FAIL；改为只检查 `last_session.record(` 调用块，且字典
+查找 `.get(str(degraded), ...)` 是合法的，不算写入 reason——**收窄判据到
+目标语句，不是放宽测试**。
+
+相邻批次全过（第一批 17 / 第二批 28 / 内存推荐 56 / round-261 23 / 批次3 53）；
+全量 regress **83 通过 / 34 失败**（上批 81/35，无新增失败）；`smoke_all.py`
+OK、`_pii_gate.py` 零残留、compileall 全过。门禁继续**前台串行**。

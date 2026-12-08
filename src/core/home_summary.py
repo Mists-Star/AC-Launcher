@@ -121,12 +121,22 @@ def diagnose_instance(inst, settings: dict | None = None, *,
 
     if isinstance(session, dict):
         outcome = (session.get("outcome") or "").strip()
-        if outcome in ("failed", "crashed"):
+        # round-262 P1：批次5b 起补库未补齐会记 "degraded"，但旧口径只认
+        # failed/crashed → 写进 json 却没有任何首页消费者。这里纳入同一通道，
+        # 用独立文案（不是「启动失败」——进程确实起来了，只是缺库有秒退风险）。
+        if outcome in ("failed", "crashed", "degraded"):
             reason = (session.get("reason") or "").strip()[:80]
+            is_degraded = outcome == "degraded"
             problems.append(Problem(
-                kind="last_session_failed", severity=SEV_WARNING,
-                title_key=("home.attn.last_session_failed" if reason
-                           else "home.attn.last_session_failed_generic"),
+                kind=("last_session_degraded" if is_degraded
+                      else "last_session_failed"),
+                severity=SEV_WARNING,
+                title_key=(
+                    ("home.attn.last_session_degraded" if reason
+                     else "home.attn.last_session_degraded_generic")
+                    if is_degraded else
+                    ("home.attn.last_session_failed" if reason
+                     else "home.attn.last_session_failed_generic")),
                 meta={"reason": reason} if reason else {},
                 action="instances", action_key="home.attn.action.view"))
     return problems

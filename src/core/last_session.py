@@ -3,8 +3,10 @@
 首页「需要留意」要回答「上次是不是没起来/崩了」，而崩溃弹窗一关这条
 信息就没了。这里只存**最近一次**启动结果，供首页聚合读取：
 
-    outcome: "starting" | "ok" | "failed" | "crashed"
-    reason:  人读的一行原因（已本地化，截断 120 字）
+    outcome: "starting" | "ok" | "degraded" | "failed" | "crashed"
+             degraded = 宽容启动了但补库未补齐（round-262 批次5b）；
+             首页「需要留意」会像 failed/crashed 一样提示，但文案不同。
+    reason:  人读的一行原因（已本地化，截断 120 字）；写入侧不得塞机器枚举
     t:       记录时间
 
 存储：``<data_dir>/last_session.json`` → ``{instance_id: {...}}``。
