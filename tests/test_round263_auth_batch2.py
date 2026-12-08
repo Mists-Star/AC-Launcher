@@ -94,6 +94,14 @@ ygg = launch_identity({"name": "Notch", "uuid": "", "type": "yggdrasil"})
 check("launch_identity 外置账号空 uuid 不伪造（交给 authlib）",
       ygg["uuid"] == "", ygg)
 
+# 与 test_interop_p0_fixes 的契约：无 type 的三键哨兵 / None 必须原样空 uuid，
+# 不能凭空造 Player 身份（"无账号"的安全降级，不是"离线账号"）。
+legacy = launch_identity({"username": "Player", "uuid": "", "token": ""})
+check("launch_identity 三键 OFFLINE_ACCOUNT 哨兵原样返回",
+      legacy == {"username": "Player", "uuid": "", "token": ""}, legacy)
+check("launch_identity 空账号安全降级不派生 uuid",
+      launch_identity(None)["uuid"] == "")
+
 # ── 2. authlib javaagent 传 API 根 URL ─────────────────────────────────
 launch_src = source("launch.py")
 check("build_options 不再自造 JSON 配置文件",

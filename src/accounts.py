@@ -61,9 +61,11 @@ def launch_identity(account: dict | None) -> dict:
     name = str(acct.get("name") or acct.get("username") or "Player")
     _type = str(acct.get("type") or "")
     _uuid = str(acct.get("id") or acct.get("uuid") or "")
-    if not _uuid and (not _type or _type == "offline"):
+    if not _uuid and _type == "offline":
         # 老存档的离线账号 uuid 为空 → 用名字稳定派生，避免每次启动身份漂移。
-        # 规范化写入由 login_dialog.offline_uuid 负责（这里只兜底旧数据）。
+        # 只对明确 type=offline 的账号兜底；三键 legacy 形态（OFFLINE_ACCOUNT
+        # 哨兵，无 type）与 None 必须原样返回空 uuid——那是"无账号"的安全
+        # 降级契约，凭空造一个 Player 身份反而是错的（test_interop_p0_fixes）。
         _uuid = offline_uuid(name)
     return {
         "username": name,

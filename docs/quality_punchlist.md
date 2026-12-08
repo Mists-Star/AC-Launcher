@@ -2507,3 +2507,33 @@ regress **87/34**（上批 86/34，+1 = 新增批次，失败持平）；smoke O
 **下一批**：§五第 5 批结构性/收益型（实例级互斥锁、Java 安装校验、增量更新、备份覆盖
 game_dir_override、存档管理/定时备份、ETag/304、ZIP testzip、Mojang runtime、内容寻址
 去重）——工作量大/风险高，逐个评估再动。
+
+## 五十一、代码级差异第 5 批 + 第 2 批契约回归修复（round-263，收尾）
+
+第 5 批只做判据最硬的一条：
+
+1. **Java zip CRC 校验**（已修，`core/java_install.py`）：解压前 `z.testzip()` 验所有条目
+   CRC，`is_zipfile()` 只验 EOCD 不够。坏包在解压前抛错，外层清理 target 半成品目录。
+   物理探针：真损坏 zip 的 testzip() 返回坏条目名，完好 zip 返回 None。
+
+**不做（8 项，结构性大改 / 需设计）**：实例级互斥锁、Java 安装哈希签名、增量更新、
+备份覆盖 game_dir_override（牵动回滚路径与 manifest）、存档管理/定时备份、ETag/304、
+Mojang runtime 优先、内容寻址 mod 去重。这些要么要新数据模型，要么要改持久化契约，
+无判据不臆断。
+
+**⚠ 重要：第 2 批引入的契约回归，本批全量门禁抓到并修复**。
+`test_interop_p0_fixes` 报「旧三键 OFFLINE_ACCOUNT 兼容 / 空账号安全降级」两条 FAIL：
+第 2 批给 `launch_identity` 加离线 UUID 兜底时把 `not _type` 也算进离线账号，导致
+三键哨兵 `{"username":"Player","uuid":"","token":""}` 和 `None` 都派生出 UUID，破坏
+"无账号"的安全降级契约。修法：兜底条件收紧为 `_type == "offline"`（明确离线类型），
+三键哨兵/None 原样返回空 uuid。第 2 批测试补两条判据（现 28 PASS）锁住。
+**教训**：跨批改动要重跑全量门禁，相邻批次测试全绿不代表老契约没破——这次正是
+`test_interop_p0_fixes` 这种"看似无关"的老测试抓到了。
+
+**门禁**：新测试 `test_round263_structural_batch5.py` 8 PASS；相邻批次全绿；全量
+regress 首次 87/35（抓到上面回归）→ 修复后 **88/34**（上批 87/34，+1 新增批次）；
+smoke OK、PII 零、compileall 全过。
+
+**round-263 代码级差异五批全部落地**。剩余未做项集中在需真实样本（MMC patches /
+needs_convert / NeoForge toml / 微软 token 刷新真机 / 崩溃现代签名）与结构性大项
+（第 5 批 8 项），按报告 §五与本节单列，等用户点名或准备样本后再开。

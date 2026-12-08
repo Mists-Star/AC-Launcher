@@ -290,6 +290,13 @@ def install_java(major: int, progress=None, image_type: str = "jre",
         try:
             if tmp_zip.endswith(".zip") and zipfile.is_zipfile(tmp_zip):
                 with zipfile.ZipFile(tmp_zip) as z:
+                    # round-263：is_zipfile 只看文件尾 EOCD，不验内部 CRC ——
+                    # 传输损坏的 zip 会解压出残缺 java.exe，启动才莫名失败。
+                    # testzip() 遍历所有条目验 CRC，坏包在解压前就拒绝。
+                    bad = z.testzip()
+                    if bad is not None:
+                        raise RuntimeError(
+                            f"Java zip 内容损坏（CRC 校验失败：{bad}）")
                     from .utils import safe_extract_zip
                     safe_extract_zip(z, target)  # round-35 zip-slip 防护
             else:  # linux/mac tarballs

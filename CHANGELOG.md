@@ -8,6 +8,28 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-263 代码级差异第 5 批（2026-12-08）— 结构性项（仅 Java zip CRC）
+
+报告 §五第 5 批 9 项里只做了判据最硬、面最小的一条，其余 8 项单列不做：
+
+- **Java 安装 zip CRC 校验**（`src/core/java_install.py`）：`is_zipfile()` 只看文件尾 EOCD、
+  不验内部 CRC，传输损坏的 zip 会解压出残缺 `java.exe`、启动才莫名失败。解压前加
+  `z.testzip()`，坏条目直接抛错（外层 `except BaseException` 清理 target 半成品目录）。
+
+**不做（结构性大改 / 需设计，逐个评估再动）**：实例级互斥锁、Java 安装哈希签名、
+增量更新、备份覆盖 `game_dir_override`（牵动回滚路径）、存档管理/定时备份、ETag/304、
+Mojang runtime 优先、内容寻址 mod 去重。见 punchlist §五十一。
+
+- **顺带修复第 2 批引入的契约回归**：全量门禁 `test_interop_p0_fixes` 抓到「旧三键
+  OFFLINE_ACCOUNT 兼容 / 空账号安全降级」两条 FAIL——第 2 批给 `launch_identity` 加
+  离线 UUID 兜底时，把无 type 的三键哨兵和 `None` 也派生了 UUID，破坏了"无账号"
+  的安全降级契约。改为只对明确 `type=offline` 的账号兜底；三键哨兵/None 原样返回
+  空 uuid。第 2 批测试补两条判据锁住该契约（现 28 PASS）。
+
+**验证**：新增 `tests/test_round263_structural_batch5.py` 8 PASS（真实损坏 zip 探针）；
+相邻批次全绿；全量 regress **88/34**（上批 87/34，+1 为新增批次，失败数持平；
+第一次跑 87/35 抓到上面的契约回归，修复后复跑恢复）；smoke OK、PII 零、compileall 全过。
+
 ## round-263 代码级差异第 4 批（2026-12-08）— 实例/模组口径
 
 审查报告 §五第 4 批判据明确的 4 条（需真实样本的 3 条单列不做）：
