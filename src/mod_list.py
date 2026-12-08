@@ -603,16 +603,27 @@ class ModListPanel(QWidget):
         if not files:
             return
         n = 0
+        skipped: list[str] = []
         for src in files:
             try:
                 dst = os.path.join(self._inst.mods_dir, os.path.basename(src))
                 if os.path.abspath(src) == os.path.abspath(dst):
+                    continue
+                # round-263：与启停用拒绝覆盖同口径 —— 同名 jar 已存在时
+                # 静默覆盖会让玩家以为"放进来了"，实际替换了旧版本且无从
+                # 找回。跳过并汇总提示，让玩家自己决定删哪个。
+                if os.path.exists(dst):
+                    skipped.append(os.path.basename(dst))
                     continue
                 with open(src, "rb") as fh, open(dst, "wb") as out:
                     out.write(fh.read())
                 n += 1
             except OSError as exc:
                 warn(self, t("inst.mods_add"), str(exc))
+        if skipped:
+            warn(self, t("inst.mods_add"),
+                 t("mods.add_skipped", n=len(skipped),
+                   names=", ".join(skipped[:5])))
         if n:
             toast(self, t("inst.mods_add"), t("inst.mods_added", n=n))
         self.reload()

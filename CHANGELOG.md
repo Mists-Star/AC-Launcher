@@ -8,6 +8,32 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-263 代码级差异第 4 批（2026-12-08）— 实例/模组口径
+
+审查报告 §五第 4 批判据明确的 4 条（需真实样本的 3 条单列不做）：
+
+- **mrpack 实际 UI 导入登记来源**（`src/pages_instances.py`）：`_record_pack_sources()`
+  此前只在死代码 `import_mrpack()` 里调过，真实走 `_MrpackDialog` 的玩家在模组列表
+  看不出"这是整合包带来的"。改为安装完成后补登记（try 包裹，失败不影响导入）。
+- **`import_mrpack()` 死代码对齐 mll 契约**（`src/modpack_import.py`）：此前读
+  `raw["dependencies"]` 当 list 遍历，而 mll 8.0 返回扁平 dict（无该键）→ mc_version
+  恒空、loader 恒 vanilla，一旦调用就建错实例。改为复用 round-245/246 已修对的
+  `_parse_mrpack_info(raw, path)`（从 zip 的 index.json 读 loader），并补传此前漏掉的
+  loader_version。
+- **模组添加拒绝覆盖同名 jar**（`src/mod_list.py`）：与启停用拒绝覆盖同口径——同名
+  文件已存在则跳过并汇总提示（`mods.add_skipped` 中英文案），不再静默替换旧版本。
+- **安装失败原因落盘**（`src/instances.py` + `src/modpack_import.py`）：`loader_install_error`
+  此前是动态属性、`asdict` 不含 → 不落盘，重启后失败提示消失。改为 Instance 正式字段
+  （随实例持久化，老存档默认空串），写入截断 500 字防止撑大 json；消费端 getattr 已兼容。
+
+**不做（需真实样本）**：MMC/Prism patches 迁移、needs_convert 闭环、NeoForge 1.20.5+
+`neoforge.mods.toml` 依赖扫描——没有真实样本不臆断。见 punchlist §五十。
+
+**验证**：新增 `tests/test_round263_instances_batch4.py` 24 PASS（用真实 zip 验证
+mrpack 解析、真实 Instance dataclass 验证落盘、临时目录物理探针验证拒绝覆盖），
+注册 `regress.py`。相邻批次全绿；全量 regress 87/34（上批 86/34，+1 为新增批次，
+失败数持平）；smoke OK、PII 零残留、compileall 全过。
+
 ## round-263 代码级差异第 3 批（2026-12-08）— 下载口径统一
 
 审查报告 §五第 3 批的判据明确项（物理探针用假响应，不联网）：

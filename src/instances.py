@@ -111,6 +111,10 @@ class Instance:
     #   "multimc" 整合布局；"curseforge" CurseForge；"modrinth" Modrinth；
     #   "custom" 玩家手动强制（仍按标准布局解析，改装目录靠特征兜底自适应）
     format: str = ""
+    # round-263：整合包导入时加载器安装失败的原因。此前只在导入线程里挂
+    # 动态属性，asdict 不含它 → 不落盘，重启后提示消失、玩家以为一切正常。
+    # 加进 dataclass 随实例持久化；消费端 getattr(..., "") 已兼容老存档。
+    loader_install_error: str = ""
     # external=True means this instance links to an existing .minecraft on
     # disk (imported from another launcher) — removing it must NOT delete the
     # user's real game files, only the AC metadata entry.

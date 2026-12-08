@@ -2477,3 +2477,33 @@ regress **86/34**（上批 85/34，+1 新增批次，失败持平）；smoke OK�
 **下一批**：§五第 4 批实例/模组口径（mrpack 来源登记接 UI、import_mrpack 死代码对齐
 mll 契约、模组添加拒绝覆盖同名 jar、安装失败原因落盘）；需样本项（MMC patches /
 needs_convert / NeoForge toml）单列。
+
+## 五十、代码级差异第 4 批落地（round-263，实例/模组口径）
+
+1. **mrpack 来源登记接 UI**（已修，`pages_instances.py:_MrpackDialog._done`）：
+   `_record_pack_sources` 此前只在死代码 `import_mrpack()` 里调过，真实 UI 路径漏登记。
+   安装完成后补登记 source="modpack" + title，try 包裹不影响导入。
+2. **import_mrpack 死代码对齐契约**（已修，`modpack_import.py`）：旧代码读
+   `raw["dependencies"]` 当 list，而 mll 8.0 `get_mrpack_information` 返回扁平 dict
+   （`minecraftVersion`/`optionalFiles`，无 dependencies 列表）→ mc_version 恒空、
+   loader 恒 vanilla。改为复用 `_parse_mrpack_info(raw, path)`（round-245/246 已修对，
+   从 zip 的 index.json 读 loader 依赖），补传 loader_version。此函数当前无调用点，
+   修对是为防止将来被误用。
+3. **模组添加拒绝覆盖**（已修，`mod_list.py`）：目标 jar 已存在则跳过 + 汇总提示
+   `mods.add_skipped`（中英各一键），与启停用拒绝覆盖同口径。物理探针断言旧内容未被覆盖。
+4. **安装失败原因落盘**（已修）：`Instance` 新增 `loader_install_error: str = ""`
+   正式字段（asdict 含 → 随 _persist 落盘），写入截断 500 字；消费端 getattr 已兼容老存档。
+   修掉「重启后失败提示消失、玩家以为一切正常」。
+
+**不做（需真实样本，不臆断）**：
+- MMC/Prism `patches/*.json` 的 tweakers/libraries/mavenFiles 迁移（要真实 Prism 实例）。
+- `needs_convert` 死字段闭环（要确认哪些布局真需要首次启动转换，否则会把标志变假信号）。
+- NeoForge 1.20.5+ `neoforge.mods.toml` 依赖扫描（要真实新版包）。
+- CF 来源 mod 按 project_id 更新（依赖消费端设计，单独排）。
+
+**门禁**：新测试 `test_round263_instances_batch4.py` 24 PASS；相邻批次全绿；全量
+regress **87/34**（上批 86/34，+1 = 新增批次，失败持平）；smoke OK、PII 零、compileall 全过。
+
+**下一批**：§五第 5 批结构性/收益型（实例级互斥锁、Java 安装校验、增量更新、备份覆盖
+game_dir_override、存档管理/定时备份、ETag/304、ZIP testzip、Mojang runtime、内容寻址
+去重）——工作量大/风险高，逐个评估再动。

@@ -3783,6 +3783,15 @@ class _MrpackDialog(QDialog):
         if isinstance(result, str) and result:
             self._inst.version_id = result
             self.mgr._persist(self._inst)
+        # round-263：mrpack 实际 UI 导入此前漏登记来源 —— _record_pack_sources
+        # 只在死代码 import_mrpack() 里调过，真实走 _MrpackDialog 的玩家在模组
+        # 列表里看不出「这是整合包带来的」。现在安装完成后补登记。
+        try:
+            from .modpack_import import _record_pack_sources
+            _record_pack_sources(self._inst, source="modpack",
+                                 title=self.info.get("name") or "")
+        except Exception:  # noqa: BLE001 - 来源登记失败不影响导入本身
+            pass
         from .core.task_center import get_task_center
         get_task_center().finish(getattr(self, "_task_id", ""),
                                  detail=self.info.get("name") or "")

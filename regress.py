@@ -170,6 +170,8 @@ SUITES = [
      "test_round263_auth_batch2.py", "script"),
     ("代码级差异第3批 下载口径（round-263）",
      "test_round263_download_batch3.py", "script"),
+    ("代码级差异第4批 实例模组（round-263）",
+     "test_round263_instances_batch4.py", "script"),
 ]
 SHOTS = "shots_all.py"
 

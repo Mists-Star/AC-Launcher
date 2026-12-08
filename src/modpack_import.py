@@ -213,29 +213,25 @@ def _parse_mrpack_info(raw: dict, path: str = "") -> dict:
 
 
 def import_mrpack(path: str, mgr, mirror: str = "official") -> object:
-    """Install a Modrinth .mrpack into a fresh AC instance."""
+    """Install a Modrinth .mrpack into a fresh AC instance.
+
+    round-263：此函数当前仅定义处引用（UI 走 _MrpackDialog），但保留作为
+    无 UI 的导入入口。此前按 ``raw["dependencies"]`` 是 list 解析，而 mll 8.0
+    的 ``get_mrpack_information`` 返回扁平 dict（无该键）→ mc_version 恒空、
+    loader 恒 vanilla，一旦被调用就会建错实例。改为复用 round-245/246 已修对
+    的 :func:`_parse_mrpack_info`（它会从 zip 的 index.json 读 loader 依赖）。
+    """
     import minecraft_launcher_lib
     from .core import install
 
     raw = minecraft_launcher_lib.mrpack.get_mrpack_information(path)
     launch_version = minecraft_launcher_lib.mrpack.get_mrpack_launch_version(path)
-    name = raw.get("name") or t("new_instance.unnamed")
-    deps = raw.get("dependencies") or []
-    mc_version = ""
-    loader = "vanilla"
-    for d in deps:
-        did = (d.get("id") or "").lower()
-        if did.startswith("minecraft"):
-            mc_version = did.split(":")[-1] if ":" in did else did
-        elif did in ("fabric-loader", "quilt-loader"):
-            loader = "fabric" if did == "fabric-loader" else "quilt"
-        elif did == "forge":
-            loader = "forge"
-        elif did == "neoforge":
-            loader = "neoforge"
+    parsed = _parse_mrpack_info(raw, path)
+    name = parsed["name"]
     with _inst_guard(mgr) as _guard:
         inst = _guard.created(mgr.add(
-            name=name, game_version=mc_version or "1.21.4", loader=loader,
+            name=name, game_version=parsed["mc_version"] or "1.21.4",
+            loader=parsed["loader"], loader_version=parsed["loader_version"],
             isolation="default"))
         inst.version_id = launch_version or ""
         mgr._persist(inst)
@@ -339,10 +335,10 @@ def _install_after_import(inst, progress) -> None:
         )
     except Exception as e:  # noqa: BLE001 - 安装失败不丢整合包
         print(f"[modpack_import] 游戏版本/加载器安装失败: {e}")
-        try:
-            inst.loader_install_error = str(e)
-        except Exception:  # noqa: BLE001
-            pass
+        # round-263：loader_install_error 已是 Instance 正式字段，随实例落盘
+        # （此前挂动态属性，asdict 不含 → 重启后失败提示消失）。截断防止
+        # 异常栈把实例 json 撑大。
+        inst.loader_install_error = str(e)[:500]
 
 
 def import_curseforge_zip(
