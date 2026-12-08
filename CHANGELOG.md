@@ -8,6 +8,33 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-263 代码级差异第 1 批（2026-12-08）— P0 错位 206 / AC 切语言 / 文案泄漏
+
+审查报告 §五第 1 批落地，三条判据最硬、面最小的改动：
+
+- **P0 mll 续传错位 206**（`src/core/mirror.py:1260-1276`）：mll 下载路径原来只解析
+  `Content-Range` 的总长、不核对区间起点，仍用 `"ab"` 追加。代理/CDN 把 Range
+  归一化成 `bytes 0-` 时，会把文件头接到 `.part` 尾部，字节数合理但内容错位，
+  无 sha1 的 maven/loader jar 会被 `os.replace` 转正。改为复用自有下载器的
+  `net_api._parse_content_range()`，206 起点≠本地 `.part` 长度就丢弃 `.part`
+  从头写；起点吻合的真 206 仍正常续传。
+- **AC 布局切语言回首页**（`src/main_window.py:5466-5476`）：PCL2 分支早修了，
+  AC 分支还在 `_populate_ac_nav()`（内部写死 `setCurrentRow(0)`）后无条件
+  `setCurrentIndex(0)`，把正在编辑/下载/设置的页面打回首页。改为重建前记录当前
+  页 key，重建后按 key 恢复 nav row 与 stack，与 PCL2 同构。
+- **两处硬性要求违例（UI 不出现英文源码名）**：
+  - `src/diagnostics_dialog.py:193` 硬编码 `"Diagnostics error: "` → `t("diag.error_banner")`。
+  - `src/main_window.py:6572-6584` 崩溃详情把 `mod_dep_missing` 机器枚举原样写进
+    玩家可见区域 → 改用 `crash.kind.<kind>` 本地化结论名，未知 kind 兜底
+    `fatal_exception` 文案，`kind:` 标签也本地化。
+  - `src/i18n.py` 中英各补 `diag.error_banner` / `exit.diag_kind` 两键，对称性保持。
+
+**验证**：新增 `tests/test_round263_codelevel_batch1.py` 18 PASS（含假 206 物理探针，
+断言落盘不是「陈旧 .part + 完整 body」的错位拼接，且真 206 仍正常续传），注册
+`regress.py`。相邻 6 批全绿；全量 regress 两次跑 83/35 与 84/34 漂移（总数恒 118，
+上批 117 + 新增 18 项测试所在文件；失败的 34~35 项均为 `NameError: pytest` /
+`KeyError: text_on_accent` 离屏噪音，与改动无关）；smoke OK、PII 零残留、compileall 全过。
+
 ## 批量代码级差异审查（2026-12-08）— AC vs 其他启动器，只审不改
 
 四路并行只读审查（启动/认证、下载/安装、实例/模组、诊断/UI），完整报告

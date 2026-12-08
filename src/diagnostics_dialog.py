@@ -190,7 +190,7 @@ class DiagnosticsDialog(QDialog):
     def _on_error(self, err: str) -> None:
         if not self._alive():
             return
-        self._status.showMessage("Diagnostics error: " + err)
+        self._status.showMessage(t("diag.error_banner", err=err))
         self._set_running(False)
 
     def _render(self, results: list[diag.CheckResult]) -> None:

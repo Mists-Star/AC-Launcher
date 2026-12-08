@@ -385,6 +385,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "exit.incompatible": "模组与加载器版本不匹配（类或方法不存在）—— 确认模组对应这个 MC / 加载器版本",
         "exit.culprit": "最可疑：{name}",
         "exit.crash_evidence": "关键错误：{line}",
+        "exit.diag_kind": "诊断结论",
         "exit.generic": "游戏异常退出（退出码 {code}）",
         # round-80 崩溃诊断弹窗
         "exit.crash_title": "游戏崩溃了",
@@ -1508,6 +1509,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "diag.bundle.working": "正在打包诊断信息…",
         "diag.bundle.ok": "诊断包已导出（令牌与用户名已脱敏）：\n{path}",
         "diag.bundle.fail": "导出失败：{e}",
+        "diag.error_banner": "体检出错：{err}",
         "diag.empty": "一切正常",
         "diag.summary": "共 {total} 项 · 通过 {ok} · 警告 {warn} · 错误 {err}",
         "diag.cat.launcher": "启动器",
@@ -2693,6 +2695,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "exit.incompatible": "Mod/loader version mismatch (class or method not found) — make sure the mod matches this MC / loader version",
         "exit.culprit": "Most likely: {name}",
         "exit.crash_evidence": "Key error: {line}",
+        "exit.diag_kind": "Diagnosis",
         "exit.generic": "Game exited abnormally (exit code {code})",
         # round-80 crash diagnostics dialog
         "exit.crash_title": "Game crashed",
@@ -3835,6 +3838,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "diag.bundle.working": "Packing diagnostics…",
         "diag.bundle.ok": "Support bundle exported (tokens and user name masked):\n{path}",
         "diag.bundle.fail": "Export failed: {e}",
+        "diag.error_banner": "Diagnostics error: {err}",
         "diag.empty": "All good",
         "diag.summary": "{total} checks · {ok} ok · {warn} warn · {err} error",
         "diag.cat.launcher": "Launcher",

@@ -1259,11 +1259,23 @@ def _resume_mll_download(url, path, *, callback, sha1, session,
 
             total = 0
             if resp.status_code == 206:
-                cr = resp.headers.get("Content-Range", "")
-                try:
-                    total = int(cr.rsplit("/", 1)[1])
-                except (IndexError, ValueError):
-                    total = 0
+                # round-263：复用自有下载器的区间解析，核对服务器实际返回的
+                # 起点是否等于本地 .part 长度。代理/CDN 把 Range 归一化成
+                # 「bytes 0-」时，旧实现只看总长仍用 "ab" 追加，会把文件头
+                # 接到断点尾部 —— 字节数合理、内容错位，且无 sha1 的 jar
+                # 会被 os.replace 转正。起点对不上就丢弃 .part 从头写。
+                from .. import net_api
+                seg_start, seg_total = net_api._parse_content_range(
+                    resp.headers.get("Content-Range", ""))
+                total = seg_total or 0
+                if seg_start is None:
+                    raise _ResumeFallback()
+                if seg_start != start:
+                    try:
+                        os.remove(part)
+                    except OSError:
+                        pass
+                    start = 0
             else:
                 try:
                     total = int(resp.headers.get("Content-Length") or 0)

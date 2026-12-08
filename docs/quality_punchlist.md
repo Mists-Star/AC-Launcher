@@ -2384,3 +2384,27 @@ OK、`_pii_gate.py` 零残留、compileall 全过。门禁继续**前台串行**
 **施工建议**见报告 §五，按「P0 硬判据 → 认证成组 → 下载口径统一 → 实例口径 → 结构性」五批排；
 需真实样本项（MMC patches、NeoForge 1.20.5+ 依赖、崩溃现代签名、老版本虚拟资源）
 单列，不臆断。本轮无门禁（无代码改动）。
+
+## 四十七、代码级差异第 1 批落地（round-263）
+
+报告 §五第 1 批三条已修，逐条带 file:line：
+
+1. **P0 错位 206**（`mirror.py:1260-1276`，已修）：`_resume_mll_download` 原来只取
+   `Content-Range` 总长不核对起点，206 一律 `"ab"` 追加。复用 `net_api._parse_content_range`
+   核对起点 == `.part` 长度；不符则删 `.part` 从头写。真 206 续传不变。
+   判据：`tests/test_round263_codelevel_batch1.py` 用假 206（`bytes 0-99/200`）
+   + 50 字节陈旧 `.part`，断言落盘 == 服务器完整 body（100 字节），不是 150 字节错位拼接。
+2. **AC 切语言回首页**（`main_window.py:5466-5476`，已修）：保存当前页 key，
+   `_populate_ac_nav()` 后按 key 恢复 nav row + stack。PCL2 分支无回归。
+3. **UI 机器枚举泄漏**（已修，两处硬性要求违例）：`diagnostics_dialog.py:193` 走
+   `diag.error_banner`；`main_window.py:6572-6584` 的 `kind:` 改用 `crash.kind.<kind>`
+   本地化名 + 未知 kind 兜底；i18n 中英各补 `diag.error_banner`/`exit.diag_kind`。
+
+**门禁**：新测试 18 PASS；相邻 6 批全绿；全量 regress 两次 83/35 与 84/34 漂移
+（总数恒 118，上批 117 + 新增测试项；失败项均为 `NameError: pytest` 与
+`KeyError: text_on_accent` 离屏噪音，独立复跑三项 `text_on_accent` 稳定失败、
+与 theme 初始化相关，非本批回归）；smoke OK、PII 零、compileall 全过。
+
+**下一批**：§五第 2 批认证链路成组修（离线 UUID v3 / authlib API 根 URL /
+`${user_type}` 注入 / 微软 token 刷新 / Yggdrasil clientToken），判据用真实 profile
+走 `build_options`，分开修验证不出来。

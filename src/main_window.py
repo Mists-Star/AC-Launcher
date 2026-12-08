@@ -5459,10 +5459,18 @@ class MainWindow(QMainWindow):
             # 切语言后会把「下载/联机」页错误打回首页（顶栏、侧栏、内容三者不一致）。
             self._pcl2_select_top(self._pcl2_active_top)
         else:
+            # round-263：PCL2 分支已能切语言后停留在原页，AC 分支却在
+            # _populate_ac_nav()（内部写死 setCurrentRow(0)）之后无条件
+            # setCurrentIndex(0)，把正在编辑/下载/设置的页面打回首页。
+            # 与 PCL2 同构：重建前记下当前页 key，重建后按 key 恢复 row 与栈。
+            saved_key = self._nav_row_map.get(self.nav.currentRow())
             self.nav.blockSignals(True)
-            self._populate_ac_nav()   # rebuilds groups + row map, resets to home
+            self._populate_ac_nav()   # rebuilds groups + row map
+            if saved_key:
+                self.nav.setCurrentRow(self._nav_row(saved_key))
             self.nav.blockSignals(False)
-            self.stack.setCurrentIndex(0)  # force stack in sync with nav
+            idx = self._page_index_of_key(saved_key) if saved_key else None
+            self.stack.setCurrentIndex(idx if idx is not None else 0)
 
         # 2. Title bar
         self._refresh_win_icons()
@@ -6565,7 +6573,17 @@ class MainWindow(QMainWindow):
             if _diag:
                 _head = ["== 分析结论 =="]
                 if _diag.get("kind"):
-                    _head.append("kind: %s" % _diag["kind"])
+                    # round-263：不把 mod_dep_missing 这类源码枚举原样写进
+                    # 玩家可见的详情/复制诊断（硬性要求：UI 不出现英文源码名）。
+                    # crash_analysis 每条规则都带 crash.kind.<kind> 文案键。
+                    _kind = str(_diag["kind"])
+                    _kind_key = "crash.kind." + _kind
+                    _kind_label = t(_kind_key)
+                    # 未命中时 t() 会回退成 key 原文 —— 仍会泄漏源码名，兜底。
+                    if not _kind_label or _kind_label == _kind_key:
+                        _kind_label = t("crash.kind.fatal_exception")
+                    _head.append("%s：%s" % (
+                        t("exit.diag_kind"), _kind_label))
                 if _culprit:
                     _head.append("culprit: %s" % _culprit)
                 if _exc:
