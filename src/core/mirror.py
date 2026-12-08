@@ -1143,8 +1143,12 @@ def _try_parallel_mll(url, path, sha1, callback, minecraft_directory,
         # 必须显式传 threads=16 才能落到实测最优点。
         # 2MB 切块让 40MB 文件有 21 个候选块，配合 cap=16 正好 16 路；
         # 8MB 阈值文件则自然落到 5 路，不会过切。
+        # round-263：传 expected_sha1 让分片在 .part 阶段校验（net_api:637-649），
+        # 坏内容直接回退单流重下，不会被 replace 成坏 jar。此前不传，只靠下面
+        # replace 后那道校验，失败时坏文件已经落盘。
         net_api.parallel_download_file(real_url, path, timeout=120,
-                                       threads=16, chunk_mb=2, cancel=_cancel)
+                                       threads=16, chunk_mb=2, cancel=_cancel,
+                                       expected_sha1=sha1 or "")
     except Exception:  # noqa: BLE001 - 分片失败一律回退 mll 原实现
         # round-172：取消是协作式指令，不能被回退掩盖（池线程里没有线程局部
         # 上下文，这里改用会话带来的 ctx）。
@@ -1307,10 +1311,18 @@ def _resume_mll_download(url, path, *, callback, sha1, session,
                         hasher.update(chunk)
                     win_bytes += len(chunk)
                     now = time.monotonic()
+                    elapsed = now - win_start
                     if (win_bytes >= _SLOW_MIN_BYTES and total >= _RESUME_MIN_BYTES
-                            and now - win_start >= _SLOW_WINDOW
-                            and win_bytes / max(1e-6, now - win_start) < _SLOW_BPS):
+                            and elapsed >= _SLOW_WINDOW
+                            and win_bytes / max(1e-6, elapsed) < _SLOW_BPS):
                         raise _SlowDownload()
+                    # round-263：窗口滚动。此前 win_start 在连接开始时设一次就
+                    # 不再动，"速度"其实是连接累计均值——前几秒慢、后面已恢复
+                    # 仍会被误判成低速换源（或反过来早期快掩盖了后续卡顿）。
+                    # 每满一个窗口就重置起点与字节数，判据只看最近一个窗口。
+                    if elapsed >= _SLOW_WINDOW:
+                        win_start = now
+                        win_bytes = 0
         except _SlowDownload:
             try:
                 resp.close()

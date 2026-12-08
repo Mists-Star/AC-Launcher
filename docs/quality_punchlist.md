@@ -2441,3 +2441,39 @@ OK、`_pii_gate.py` 零残留、compileall 全过。门禁继续**前台串行**
 
 **下一批**：§五第 3 批下载口径统一（UA / 200 HTML 魔数 / 429 Retry-After / 低速滑动
 窗口 / sha512+size / 分片 sha1 前置 / CF 整合包取消链）。
+
+## 四十九、代码级差异第 3 批落地（round-263，下载口径统一）
+
+报告 §五第 3 批 7 项，做了 6 项（判据可物理探针验证），1 项不做：
+
+1. **UA 统一**（已修）：`brand.py` 新增 `USER_AGENT` 单一来源；net_api / auth /
+   install / async_image / skins / easytier 六处泛化串全部改引用。mcmod 浏览器 UA 保留。
+2. **分片 sha1 前置**（已修，`mirror.py`）：`parallel_download_file` 调用传
+   `expected_sha1=sha1 or ""`，让 net_api 在 `.part` 阶段拦截坏内容（内部已有能力）。
+3. **低速窗口滚动**（已修，`mirror.py`）：每满一个 `_SLOW_WINDOW` 重置 `win_start`/
+   `win_bytes`，判据只看最近窗口，不再用连接累计均值。
+4. **CF 取消链**（已修，`modpack_import.py`）：`progress` 返回 False → `dl.cancel()`，
+   取消后 `raise NetError(t("modpack.import_cancelled"))` 由 `_inst_guard` 回滚。
+   BatchDownloader.cancel() 只拦未开始任务；在途 socket 取消不在本批范围。
+5. **200 HTML 魔数**（已修，`net_api.py` 新增 `_looks_like_html`）：Content-Type `text/html`
+   + 魔数（`<!doctype`/`<html`/`<?xml`/`<head`/`<body`）双证据；在开 `.part` 前 peek
+   第一块（`mode=="wb"` 才检测），命中抛 `_TransientDownloadError` 换源。真续传（ab）
+   不检测，保留有效断点。
+6. **429 Retry-After**（已修，`net_api.py` 新增 `_RateLimited` + `_retry_after_seconds`）：
+   429 单列分支解析 Retry-After（秒数/HTTP-date，钳制 20s），`download_file` 重试循环
+   sleep 后重试。对齐 mirror 口径，限流源不冷却。
+
+**不做**：sha512 + expected_size（报告 #10）——要改 `download_file` 核心签名 + 两处
+调用点，而 sha1 已在 `.part` 校验、Modrinth/CF 两源都提供 sha1，边际收益不足以承担
+核心签名改动风险。
+
+**踩坑**：HTML 检测第一版在 `with open(.part)` 块内删文件，Windows 上删打开的文件抛
+OSError 被吞 → 残留 0 字节 .part。改为开文件前 peek 判据后才解决。另测"续传遇 200
+HTML"时错误地断言「删 .part」——实际应保留有效断点，是判据写错，不是代码 bug。
+
+**门禁**：新测试 `test_round263_download_batch3.py` 39 PASS；相邻批次全绿；全量
+regress **86/34**（上批 85/34，+1 新增批次，失败持平）；smoke OK、PII 零、compileall 全过。
+
+**下一批**：§五第 4 批实例/模组口径（mrpack 来源登记接 UI、import_mrpack 死代码对齐
+mll 契约、模组添加拒绝覆盖同名 jar、安装失败原因落盘）；需样本项（MMC patches /
+needs_convert / NeoForge toml）单列。

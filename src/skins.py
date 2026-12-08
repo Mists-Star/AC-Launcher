@@ -21,8 +21,9 @@ import shutil
 import uuid
 
 from .paths import get_data_dir
+from .brand import USER_AGENT
 
-_HEADERS = {"User-Agent": "AC-Launcher/0.2 (+https://github.com/)"}
+_HEADERS = {"User-Agent": USER_AGENT}
 
 
 def _new_id() -> str:

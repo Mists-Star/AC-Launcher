@@ -46,7 +46,9 @@ _REQUEST_TIMEOUT = 15
 # round-207：搜索请求单独收紧到与 search_all 总预算一致。下载 / 文件清单仍用
 # 15s（大文件、慢网需要），但搜索挂满 15s 会让慢源在后台多跑近一倍预算。
 _SEARCH_TIMEOUT = 8.0
-_HEADERS = {"User-Agent": "MC-Launcher/0.1 (local dev)"}
+from .brand import USER_AGENT as _USER_AGENT  # noqa: E402 - 统一可识别 UA
+
+_HEADERS = {"User-Agent": _USER_AGENT}
 
 # Known Mojang April Fools (joke) versions. Their manifest "type" is unreliable
 # (some are "release", some "snapshot"), so we match by a curated id set and
@@ -275,6 +277,36 @@ class _TransientDownloadError(NetError):
     """网络抖动 / 内容不完整：值得清空重试或续传；4xx 等确定性错误不抛它。"""
 
 
+class _RateLimited(_TransientDownloadError):
+    """429 限流：可重试（源是活的），wait_seconds 来自 Retry-After。"""
+
+    def __init__(self, message: str, wait_seconds: float = 0.0):
+        super().__init__(message)
+        self.wait_seconds = max(0.0, min(float(wait_seconds or 0), 20.0))
+
+
+def _retry_after_seconds(value) -> float:
+    """解析 Retry-After（秒数形式）；HTTP-date / 非法值返回默认 5s。"""
+    import datetime
+    import email.utils
+    raw = value if isinstance(value, str) else ""
+    try:
+        return max(0.0, min(float(raw.strip()), 20.0))
+    except (TypeError, ValueError):
+        pass
+    if raw:
+        try:
+            dt = email.utils.parsedate_to_datetime(raw)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=datetime.timezone.utc)
+            return max(0.0, min(
+                (dt - datetime.datetime.now(datetime.timezone.utc)).total_seconds(),
+                20.0))
+        except (TypeError, ValueError, OverflowError):
+            pass
+    return 5.0
+
+
 def _parse_content_range(value: str) -> tuple[int | None, int | None]:
     """``bytes 100-999/1000`` → ``(100, 1000)``；``bytes */1000`` → ``(None, 1000)``。
 
@@ -348,6 +380,12 @@ def _download_once(
                 _verify_sha1(dest_tmp, expected_sha1)
             os.replace(dest_tmp, dest)
             return dest
+        # round-263：429 限流不能落入下面的 4xx 确定性错误分支直接判死——
+        # 限流说明源是活的，按 Retry-After 等待后让上层重试/换源。
+        if r.status_code == 429:
+            wait = _retry_after_seconds(r.headers.get("Retry-After", ""))
+            r.close()
+            raise _RateLimited("服务器限流（429），稍后重试", wait)
         r.raise_for_status()
         # 只有「确实是 206，且服务器声明的区间起点 == 本地已有长度」才允许 append
         resume_ok = False
@@ -361,10 +399,27 @@ def _download_once(
         total = start + int(r.headers.get("Content-Length", 0) or 0)
         sofar = start
         mode = "ab" if resume_ok else "wb"
+        # round-263：CDN/镜像故障常回 200 + HTML 错误页（网关超时/登录页），
+        # 旧实现直接当 jar 落盘，无 sha1 的 maven/loader jar 就永久损坏。
+        # 只看首个响应块的魔数 + Content-Type，避免误伤真实二进制首字节。
+        ctype = (r.headers.get("Content-Type") or "").lower()
+        html_ct = "text/html" in ctype
+        import itertools
+        chunks = (c for c in r.iter_content(_CHUNK) if c)
+        if mode == "wb":
+            # 真正从头写（wb）时先 peek 第一块判 HTML 再决定是否开 .part——
+            # 一旦开了文件，Windows 上就无法在 with 块内删掉残留的 0 字节
+            # .part。真续传（ab）时 .part 已是有效二进制，新块是尾部，不检测。
+            # 注意 start>0 但服务器回 200 时 resume_ok=False → mode=wb，
+            # 也属于从头写，必须检测（否则 HTML 会覆盖掉 .part）。
+            first = next(chunks, None)
+            if first is not None and _looks_like_html(first, html_ct):
+                r.close()
+                raise _TransientDownloadError(
+                    "服务器返回 HTML 错误页（200），已丢弃并换源重试")
+            chunks = itertools.chain((first,) if first is not None else (), chunks)
         with open(dest_tmp, mode) as f:
-            for chunk in r.iter_content(_CHUNK):
-                if not chunk:
-                    continue
+            for chunk in chunks:
                 if cancel is not None and cancel():
                     raise NetError(_t_err("err.download_cancel", default="下载已取消"))  # .part 保留，下次断点续传
                 f.write(chunk)
@@ -453,6 +508,12 @@ def download_file(
                 progress=progress, headers=headers,
                 timeout=timeout, cancel=cancel,
                 expected_sha1=expected_sha1)
+        except _RateLimited as e:
+            # 429 按 Retry-After 等待（与 mirror 的 429 口径一致）；等待本身
+            # 属于限流源给出的明确指令，不计入普通抖动退避。
+            last = e
+            if e.wait_seconds:
+                time.sleep(e.wait_seconds)
         except _TransientDownloadError as e:
             last = e
     raise last if isinstance(last, NetError) else NetError(f"下载失败，已重试 {_MAX_DOWNLOAD_RETRIES} 次")
@@ -928,6 +989,18 @@ def _primary_hashes(version: dict) -> dict:
                    files[0] if files else {})
     h = primary.get("hashes") or {}
     return h if isinstance(h, dict) else {}
+
+
+def _looks_like_html(chunk: bytes, html_content_type: bool) -> bool:
+    """首个响应块是否是 HTML 错误页（需 Content-Type 与魔数双重证据）。
+
+    单看魔数会误伤首字节恰为 ``<`` 的二进制包，单看 Content-Type 会误伤
+    错误标头的真实文件。两者同时成立才判 HTML，避免把合法 jar 当坏文件丢掉。
+    """
+    if not html_content_type:
+        return False
+    head = chunk.lstrip()[:64].lower()
+    return head.startswith((b"<!doctype", b"<html", b"<?xml", b"<head", b"<body"))
 
 
 def _verify_sha1(path: str, expected: str) -> None:

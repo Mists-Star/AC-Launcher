@@ -14,6 +14,7 @@ import json
 import minecraft_launcher_lib
 
 from ..i18n import t
+from ..brand import USER_AGENT as _UA  # noqa: E402 - 统一可识别 UA
 from .java import java25_path, select_java
 
 SUPPORTED_LOADERS = [
@@ -581,7 +582,7 @@ def _install_legacyfabric(mc_version, mc_dir, *, loader_version="", callback=Non
         try:
             r = requests.get(
                 LEGACY_FABRIC_LOADER_API + "/" + mc_version,
-                headers={"User-Agent": "MC-Launcher/0.1"}, timeout=30,
+                headers={"User-Agent": _UA}, timeout=30,
             )
             r.raise_for_status()
             data = r.json()
@@ -599,7 +600,7 @@ def _install_legacyfabric(mc_version, mc_dir, *, loader_version="", callback=Non
     os.makedirs(ver_dir, exist_ok=True)
     meta_url = f"https://meta.legacyfabric.net/v2/versions/loader/{mc_version}/{ver}/profile/json"
     try:
-        r = requests.get(meta_url, headers={"User-Agent": "MC-Launcher/0.1"}, timeout=60)
+        r = requests.get(meta_url, headers={"User-Agent": _UA}, timeout=60)
         r.raise_for_status()
         vjson = r.json()
         vjson["id"] = version_id

@@ -25,6 +25,7 @@ from PySide6.QtGui import (
 from shiboken6 import isValid
 
 from .paths import get_data_dir, get_resource_path
+from .brand import USER_AGENT
 
 
 # ----------------------------------------------------------------------- loader
@@ -268,7 +269,7 @@ class ImageLoader(QObject):
                 self._deliver(url, size, dpr, target)
                 continue
             req = QNetworkRequest(QUrl(url))
-            req.setHeader(QNetworkRequest.UserAgentHeader, "MC-Launcher/0.1")
+            req.setHeader(QNetworkRequest.UserAgentHeader, USER_AGENT)
             self._rid += 1
             rid = self._rid
             self._pending[rid] = (url, size, dpr, target, token)

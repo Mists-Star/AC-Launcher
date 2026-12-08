@@ -83,7 +83,9 @@ _XSTS_URL = "https://xsts.auth.xboxlive.com/xsts/authorize"
 _MC_AUTH_URL = "https://api.minecraftservices.com/authentication/login_with_xbox"
 _MC_PROFILE_URL = "https://api.minecraftservices.com/minecraft/profile"
 
-_UA = {"user-agent": "MC-Launcher/0.1"}
+from ..brand import USER_AGENT as _USER_AGENT  # noqa: E402 - 统一可识别 UA
+
+_UA = {"user-agent": _USER_AGENT}
 
 # ---- Known-invalid client IDs ----
 # Obvious placeholders + Microsoft's own Azure Portal app (c44b4083...) which

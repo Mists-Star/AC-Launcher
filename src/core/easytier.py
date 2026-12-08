@@ -28,6 +28,7 @@ import urllib.request
 import urllib.parse
 
 from ..paths import get_data_dir
+from ..brand import USER_AGENT
 
 # Official public shared node (free; P2P NAT traversal with relay fallback).
 DEFAULT_PEER = "tcp://public.easytier.cn:11010"
@@ -128,7 +129,7 @@ def download_easytier(dest_dir: str, progress=None) -> str:
     last_error = None
     for url in EASYTIER_RELEASE_URLS:
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "AC-Launcher/0.2"})
+            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=30) as resp:
                 total = int(resp.headers.get("Content-Length") or 0)
                 data = io.BytesIO()

@@ -8,6 +8,38 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-263 代码级差异第 3 批（2026-12-08）— 下载口径统一
+
+审查报告 §五第 3 批的判据明确项（物理探针用假响应，不联网）：
+
+- **统一可识别 UA**（`src/brand.py` 新增 `USER_AGENT = AC-Launcher/1.0.0-beta (+项目地址)`）：
+  此前 6 处各自硬编码 `MC-Launcher/0.1 (local dev)` / `AC-Launcher/0.2 (+https://github.com/)`
+  等泛化串，违反 Modrinth/CF「uniquely-identifying UA」要求会被限流。全仓 6 处改为引用
+  brand 单一来源；mcmod.cn 的浏览器 UA 是抓页面特例，保留。
+- **分片下载 sha1 前置**（`src/core/mirror.py`）：mirror 调 `parallel_download_file` 时此前
+  不传 `expected_sha1`，只有 replace 后那道校验，坏文件已落盘。改为传参，让 net_api
+  在 `.part` 阶段校验（内部已有该能力 `net_api.py:637-649`），坏内容回退单流重下。
+- **低速判据滑动窗口化**（`src/core/mirror.py`）：`win_start` 原来连接期只设一次，
+  "速度"是累计均值，早期快会掩盖后续卡顿。每满一个 `_SLOW_WINDOW` 重置窗口起点与
+  字节数，判据只看最近一个窗口。
+- **CF 整合包取消链**（`src/modpack_import.py`）：`progress` 返回 False 此前被丢弃
+  （docstring 却承诺可取消）。现在转成 `BatchDownloader.cancel()`，取消后抛 NetError
+  由 `_inst_guard` 回滚半成品，文案走 i18n 不泄漏英文。
+- **200 HTML 错误页检测**（`src/net_api.py` 新增 `_looks_like_html()`）：CDN/镜像故障常回
+  200 + HTML 页，旧实现当 jar 落盘、无 sha1 的 maven/loader jar 永久损坏。Content-Type
+  与魔数双重判据（避免误伤 PK 二进制），在开 .part 前 peek 第一块；命中抛瞬时错误
+  让上层换源重试。续传保留有效断点不被 HTML 覆盖。
+- **429 Retry-After 覆盖自有下载器**（`src/net_api.py` 新增 `_RateLimited` / `_retry_after_seconds`）：
+  此前 429 落入 4xx 确定性失败直接判死。现在单列分支，解析 Retry-After（秒数/HTTP-date，
+  上限 20s），等待后当瞬时错误重试——对齐 mirror 的 429 口径（限流说明源是活的，不冷却）。
+
+**不做（边际收益不足以动核心签名）**：sha512 + expected_size 落地（#10）——sha1 已在
+.part 阶段校验且两源都提供 sha1。见 punchlist §四十九。
+
+**验证**：新增 `tests/test_round263_download_batch3.py` 39 PASS（含 200 HTML / 429 /
+续传边界的物理探针），注册 `regress.py`。相邻批次全绿；全量 regress 86/34（上批 85/34，
++1 为新增批次，失败数持平）；smoke OK、PII 零残留、compileall 全过。
+
 ## round-263 代码级差异第 2 批（2026-12-08）— 认证构造层（离线 UUID / authlib / user_type）
 
 审查报告 §五第 2 批的**构造层部分**（判据能用真实 profile + mll 命令行 token 端到端断言的那几条）：

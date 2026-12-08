@@ -38,6 +38,12 @@ APP_DESCRIPTION = (
 APP_VERSION = "1.0.0-beta"
 APP_AUTHOR = "雾星 / Mists Star"
 
+# HTTP User-Agent: Modrinth/CurseForge API 条款要求 uniquely-identifying UA，
+# 泛化的 "MC-Launcher/0.1 (local dev)" 会被限流甚至 403。全仓 HTTP 客户端
+# 统一从这里取，避免某个模块漏改又退回泛化串。项目地址供 API 方联系。
+_REPO_URL = "https://github.com/Mists-Star/AC-Launcher"
+USER_AGENT = f"AC-Launcher/{APP_VERSION} (+{_REPO_URL})"
+
 # Brand accent (mirrors theme.py accent so the logo + UI stay in sync)
 BRAND_ACCENT = "#7C3AED"
 

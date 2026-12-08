@@ -1215,6 +1215,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "modpack.error": "导入失败：{e}",
         "modpack.curse_mod_fail": "下载 CurseForge 文件 {pid}/{fid} 失败",
         "modpack.curse_batch_fail": "有 {n} 个 CurseForge 文件下载失败（其余已继续完成）：",
+        "modpack.import_cancelled": "导入已取消，未完成的实例已回滚。",
 
         # ---- new instance dialog ----
         "new_instance.title": "新建实例",
@@ -3545,6 +3546,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "modpack.error": "Import failed: {e}",
         "modpack.curse_mod_fail": "Failed to download CurseForge file {pid}/{fid}",
         "modpack.curse_batch_fail": "{n} CurseForge file(s) failed to download (others succeeded):",
+        "modpack.import_cancelled": "Import cancelled; the incomplete instance was rolled back.",
 
         # ---- new instance dialog ----
         "new_instance.title": "New Instance",

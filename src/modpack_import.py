@@ -435,13 +435,20 @@ def _import_curseforge_zip_impl(
         batch.append(BatchItem(name=label, task=_task))
 
     failures: list[str] = []
+    cancelled = False
 
     def _on_progress(done, total_dl):
         # round-150：total 用批任务数（total_dl），不再用 manifest 条目数——
         # 两者可能不等（缺 projectID 的条目不入批），会导致百分比永远到不了
         # 100%、收尾状态提前/滞后。
+        nonlocal cancelled
         if progress is not None:
-            progress(f"{done}/{total_dl}", done, total_dl)
+            # round-263：progress 的 False 返回值此前被丢弃（docstring 承诺
+            # 可取消，实际无法取消）。现在转成 BatchDownloader.cancel()，
+            # 后续未开始的任务会被置 cancelled 不再执行。
+            if progress(f"{done}/{total_dl}", done, total_dl) is False:
+                cancelled = True
+                dl.cancel()
 
     def _on_finish(items) -> None:
         failed = [it for it in items if not it.ok and not it.cancelled]
@@ -453,6 +460,10 @@ def _import_curseforge_zip_impl(
                          on_progress=_on_progress, on_finish=_on_finish)
     dl.start()
     dl.join()
+    if cancelled:
+        # 协作式取消：由 _inst_guard 回滚半成品实例。用现有 NetError 类型，
+        # 不引入新的异常类型到 UI/Worker 链路；文案走 i18n，不泄漏英文。
+        raise NetError(t("modpack.import_cancelled"))
     if failures:
         raise NetError(
             f"{t('modpack.curse_batch_fail', n=len(failures))}\n" +
