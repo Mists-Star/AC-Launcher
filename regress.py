@@ -166,6 +166,8 @@ SUITES = [
      "test_round262_degraded.py", "script"),
     ("代码级差异第1批（round-263）",
      "test_round263_codelevel_batch1.py", "script"),
+    ("代码级差异第2批 认证构造（round-263）",
+     "test_round263_auth_batch2.py", "script"),
 ]
 SHOTS = "shots_all.py"
 

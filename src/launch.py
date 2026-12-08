@@ -381,34 +381,16 @@ def build_options(
     # External / third-party (Yggdrasil) login: route auth through the
     # authlib-injector javaagent so Minecraft talks to the custom server.
     if authlib_injector and yggdrasil_server:
-        import json
-
-        cfg_path = os.path.join(os.path.dirname(authlib_injector), "authlib-injector-config.json")
-        # round-57 加固：原子写（tmp + os.replace），避免启动途中崩溃留下半个
-        # JSON，下次启动 authlib 读坏配置导致外置登录失效（项目约束：配置原子写）。
-        try:
-            _payload = json.dumps(
-                {
-                    "authServer": f"{yggdrasil_server.rstrip('/')}/authserver",
-                    "sessionServer": f"{yggdrasil_server.rstrip('/')}/sessionserver",
-                    "servicesServer": yggdrasil_server.rstrip("/"),
-                },
-                indent=2,
-            )
-            _tmp = cfg_path + ".tmp"
-            with open(_tmp, "w", encoding="utf-8") as f:
-                f.write(_payload)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(_tmp, cfg_path)
-        except OSError:
-            # 原子写失败（只读目录等）退回首写，authlib 仍尽力可用
-            try:
-                with open(cfg_path, "w", encoding="utf-8") as f:
-                    f.write(_payload)
-            except OSError:
-                pass
-        opts["jvmArguments"].append(f"-javaagent:{authlib_injector}={cfg_path}")
+        # round-263 代码级差异第2批：改传官方要求的 API 根 URL。
+        # authlib-injector 官方部署形式（README）：
+        #   -javaagent:{jar}={验证服务器 URL (API 地址)}
+        # 它会从该 URL 自动探测 authserver/sessionserver。旧实现自造一个 JSON
+        # 配置文件（authServer/sessionServer/servicesServer）并传本地路径；
+        # 这些字段名并非 authlib-injector 识别的配置格式（它用 YAML 的 apiRoot
+        # 或直接吃 API 根 URL），外置登录因此无法按官方路径解析。而且固定
+        # 配置文件被多账号共享覆盖。直接传 API 根 URL，两个问题一并消除。
+        opts["jvmArguments"].append(
+            f"-javaagent:{authlib_injector}={yggdrasil_server.rstrip('/')}")
     if res:
         # round-39 P2-1 加固：res 元组缺项/非法 → 跳过自定义分辨率（不传 None）
         try:
@@ -539,11 +521,33 @@ def _apply_game_gamma(mc_dir: str, settings: dict) -> None:
 
 
 
+def _apply_user_type(cmd: list[str], user_type: str) -> list[str]:
+    """按账号类型修正 mll 硬编码的 ``--userType msa``。
+
+    minecraft-launcher-lib 8.0 的 ``command.replace_arguments`` 把
+    ``${user_type}`` 无条件替换成 ``msa``（command.py:60）。正版账号正确，
+    但离线/外置账号应是 ``legacy``：userType 决定 1.19+ 聊天签名能力，离线
+    账号冒充 msa 会在签名服务器上被拒。只在 ``--userType`` 的下一个 token
+    上精确替换，不碰命令行里其他 ``msa`` 字样（如路径/类名）。
+    """
+    if not user_type:
+        return cmd
+    out = list(cmd)
+    for i, tok in enumerate(out[:-1]):
+        if tok == "--userType":
+            out[i + 1] = user_type
+            break
+    return out
+
+
 def get_command(version: str, mc_dir: str, options: dict) -> list[str]:
     """Return the java command line for a version via minecraft-launcher-lib."""
     import minecraft_launcher_lib
 
-    return minecraft_launcher_lib.command.get_minecraft_command(version, mc_dir, options)
+    cmd = minecraft_launcher_lib.command.get_minecraft_command(
+        version, mc_dir, options)
+    # round-263：mll 恒写 msa，按账号类型修正离线/外置身份。
+    return _apply_user_type(cmd, options.get("ac_user_type", ""))
 
 
 def _version_has_natives(version: str, mc_dir: str) -> bool:
@@ -1153,6 +1157,13 @@ def launch_instance(
         port=_port,
         **authlib_args,
     )
+    # round-263：mll 恒把 --userType 写成 msa，按账号类型在 get_command 后
+    # 精确修正。offline/无账号 → legacy（离线无聊天签名能力），其余（微软/
+    # 外置由 authlib 代理）→ msa。塞进 opts 由 get_command 消费（mll 忽略
+    # 未知 option），不改 mll 源码、不动第三方。
+    _acct_type = str(account.get("type") or "")
+    opts["ac_user_type"] = "legacy" if (
+        not _acct_type or _acct_type == "offline") else "msa"
     # round-92 外来 1.8 老客户端修复：混淆/自签字节码在 HotSpot 验证器里会
     # VerifyError 秒退（典型：`n.M()Lsun/misc/Unsafe| Bad type on operand stack`）。
     # PCL/主流启动器对 1.8.x 客户端普遍注入 -noverify 跳过字节码验证；对正常

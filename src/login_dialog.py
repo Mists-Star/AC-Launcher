@@ -27,7 +27,7 @@ from .worker import Worker
 from .core import auth
 from .brand import MS_CLIENT_ID as BRAND_MS_CLIENT_ID
 from .win_rounded import apply_titlebar_theme, info
-from .accounts import manager as accounts_manager, type_label
+from .accounts import manager as accounts_manager, type_label, offline_uuid
 from .settings_dialog import load_config
 from .skins import manager as skin_manager
 from .skin_render import render_head
@@ -619,6 +619,7 @@ class LoginDialog(QDialog):
     def _start_offline(self):
         name = self.off_name.text().strip() or "Player"
         self.account = accounts_manager().add({
-            "name": name, "uuid": "", "access_token": "", "type": "offline",
+            "name": name, "uuid": offline_uuid(name),
+            "access_token": "", "type": "offline",
         })
         self.accept()

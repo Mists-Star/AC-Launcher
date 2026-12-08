@@ -8,6 +8,35 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-263 代码级差异第 2 批（2026-12-08）— 认证构造层（离线 UUID / authlib / user_type）
+
+审查报告 §五第 2 批的**构造层部分**（判据能用真实 profile + mll 命令行 token 端到端断言的那几条）：
+
+- **离线账号 UUID v3**（`src/accounts.py` 新增 `offline_uuid()`，`src/login_dialog.py` 写入，
+  `launch_identity()` 兜底老存档）：此前离线账号写空 uuid + 随机 12 位内部 id，同一个
+  名字每次登录身份漂移、离线服白名单/OP/存档归属失效。改用 RFC 4122 v3（MD5，DNS
+  命名空间）对 `OfflinePlayer:<name>` 派生，与 Mojang/HMCL/PCL2 主流算法一致。
+  微软/外置账号的既有 id 不动。
+- **authlib-injector 传 API 根 URL**（`src/launch.py:383`）：官方部署形式是
+  `-javaagent:{jar}={验证服务器 API 地址}`，agent 自己探测 authserver/sessionserver。
+  旧实现自造 JSON 配置（`authServer`/`sessionServer`/`servicesServer`）传本地路径——
+  这些不是 authlib-injector 识别的配置格式（它用 YAML `apiRoot` 或直接吃 URL），
+  且固定文件被多账号共享覆盖。改为直接传 `yggdrasil_server` API 根 URL。
+- **`${user_type}` 按账号类型注入**（`src/launch.py` 新增 `_apply_user_type()`）：
+  mll 8.0 `command.py:60` 把 `${user_type}` 硬编码成 `msa`，离线账号冒充 msa 会让
+  1.19+ 聊天签名被拒。在 `get_command()` 后只替换 `--userType` 的下一个 token：
+  离线/无账号 → `legacy`，微软/外置 → `msa`。不改 mll 源码，不碰命令行里其他
+  `msa` 字样；未指定时沿用默认 msa。
+
+**不在本批（需真机/真实账号，不臆断）**：微软 token `expires_at` + 启动前刷新时序
+（涉及 XBL/XSTS 网络链路）、Yggdrasil `clientToken` 持久化 + validate/refresh/invalidate
+（需真实外置服务器）、`--xuid`/`--clientId` 注入（mll 模板与官方 1.19+ version json
+都不含这些占位符，强加可能触发未知参数警告）。见 punchlist §四十八。
+
+**验证**：新增 `tests/test_round263_auth_batch2.py` 26 PASS（真实 mll 命令行 token 断言），
+注册 `regress.py`。相邻批次全绿；全量 regress 85/34（上批 84/34，+1 为新增批次，
+失败数持平）；smoke OK、PII 零残留、compileall 全过。
+
 ## round-263 代码级差异第 1 批（2026-12-08）— P0 错位 206 / AC 切语言 / 文案泄漏
 
 审查报告 §五第 1 批落地，三条判据最硬、面最小的改动：

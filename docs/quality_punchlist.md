@@ -2408,3 +2408,36 @@ OK、`_pii_gate.py` 零残留、compileall 全过。门禁继续**前台串行**
 **下一批**：§五第 2 批认证链路成组修（离线 UUID v3 / authlib API 根 URL /
 `${user_type}` 注入 / 微软 token 刷新 / Yggdrasil clientToken），判据用真实 profile
 走 `build_options`，分开修验证不出来。
+
+## 四十八、代码级差异第 2 批落地（round-263，认证构造层）
+
+按「判据能端到端断言」与「需真机/真实账号」拆开，只做前者：
+
+1. **离线 UUID v3**（已修）：新增 `accounts.offline_uuid()`（RFC 4122 v3 / DNS /
+   `OfflinePlayer:<name>`，与 Java `nameUUIDFromBytes` 等价）；`login_dialog._start_offline`
+   写入规范值；`launch_identity` 对老存档空 uuid 用名字兜底。微软/外置 id 不动。
+2. **authlib javaagent 传 API 根 URL**（已修，`launch.py:383`）：删掉自造的
+   `authlib-injector-config.json`（字段名 `authServer/sessionServer/servicesServer` 非官方
+   识别格式），改传 `-javaagent:{jar}={yggdrasil_server}`。经查证 authlib-injector README
+   官方部署形式即「jar = 验证服务器 API 地址」，由 agent 自动探测端点。顺带消除多账号
+   共享同一配置文件互相覆盖。
+3. **`--user_type` 注入**（已修）：mll 8.0 `command.py:60` 硬编码 `msa`。新增
+   `_apply_user_type()` 在 `get_command()` 后只改 `--userType` 的下一个 token：
+   offline/无账号 → `legacy`，其余 → `msa`。通过 `opts["ac_user_type"]` 传递（mll
+   忽略未知 option，不改第三方源码）；未指定时沿用 msa 默认行为。
+
+**明确不做（需真机/真实账号，避免臆断）**：
+- 微软 token `expires_at` + 启动前刷新：涉及 XBL/XSTS 网络链路，离线无法验证时序。
+  现状 `refresh_current_silently()` 仅在 main.py 启动时跑一次（`main.py:457`）。
+- Yggdrasil `clientToken` 持久化 + validate/refresh/invalidate：需真实外置服务器。
+  现状每次登录随机生成、不存、无生命周期（`auth.py:_client_token`）。
+- `--xuid`/`--clientId` 注入：mll `command.py` 模板与官方 1.19+ version json 都不含
+  这些占位符，强加可能触发未知参数警告；等确认哪个版本确实需要再补。
+
+**门禁**：新测试 `test_round263_auth_batch2.py` 26 PASS（真实 mll 8.0 命令行 token
+端到端断言，覆盖三类账号的 `--userType`、javaagent URL、UUID 算法等价性）；
+相邻批次全绿；全量 regress **85/34**（上批 84/34，+1 = 新增批次，失败数持平，
+失败项仍为离屏 `pytest`/`text_on_accent` 噪音）；smoke OK、PII 零、compileall 全过。
+
+**下一批**：§五第 3 批下载口径统一（UA / 200 HTML 魔数 / 429 Retry-After / 低速滑动
+窗口 / sha512+size / 分片 sha1 前置 / CF 整合包取消链）。

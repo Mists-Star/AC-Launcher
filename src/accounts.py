@@ -30,6 +30,19 @@ def _new_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
+def offline_uuid(name: str) -> str:
+    """Stable offline-player UUID, same algorithm as mainstream launchers.
+
+    离线账号进正版/离线混合服时，服务端用名字派生的 UUID 做白名单/OP/存档
+    归属。主流启动器（Mojang 官方 / HMCL / PCL2）统一用
+    ``UUID.nameUUIDFromBytes("OfflinePlayer:<name>")`` —— 即 RFC 4122 v3
+    (MD5) 以 DNS 命名空间对 ``OfflinePlayer:<name>`` 派生。此前离线账号写
+    ``uuid: ""``、由 :func:`_new_id` 随机生成 12 位内部 id，导致同一个名字
+    每次登录身份漂移、离线服白名单失效。此函数纯计算，不依赖账号存储。
+    """
+    return str(uuid.uuid3(uuid.NAMESPACE_DNS, "OfflinePlayer:" + (name or "Player")))
+
+
 def launch_identity(account: dict | None) -> dict:
     """Normalize any stored account into the three launch credentials.
 
@@ -45,9 +58,16 @@ def launch_identity(account: dict | None) -> dict:
     values stay empty (offline accounts legitimately have no token).
     """
     acct = account or {}
+    name = str(acct.get("name") or acct.get("username") or "Player")
+    _type = str(acct.get("type") or "")
+    _uuid = str(acct.get("id") or acct.get("uuid") or "")
+    if not _uuid and (not _type or _type == "offline"):
+        # 老存档的离线账号 uuid 为空 → 用名字稳定派生，避免每次启动身份漂移。
+        # 规范化写入由 login_dialog.offline_uuid 负责（这里只兜底旧数据）。
+        _uuid = offline_uuid(name)
     return {
-        "username": str(acct.get("name") or acct.get("username") or "Player"),
-        "uuid": str(acct.get("id") or acct.get("uuid") or ""),
+        "username": name,
+        "uuid": _uuid,
         "token": str(acct.get("access_token") or acct.get("token") or ""),
     }
 
