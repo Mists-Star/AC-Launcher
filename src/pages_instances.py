@@ -1861,6 +1861,8 @@ class InstancesPage(QWidget):
              lambda: self._repair_mod_deps(inst)),
             ("instances.backup", "export", lambda: self._backup(inst)),
             ("instances.restore", "refresh", lambda: self._restore(inst)),
+            # round-267：存档层（世界列表 / 备份还原 / 直接进世界）
+            ("saves.tile", "map", lambda: self._open_saves_dialog(inst)),
             ("instances.duplicate", "add", lambda: self._duplicate(inst)),
             ("instances.open_folder", "folder",
              lambda: self._open_folder(inst)),
@@ -2462,6 +2464,24 @@ class InstancesPage(QWidget):
         下游戏存档实际读写 <game_dir>/saves，之前固定 mc_dir/saves 打开的是
         错误目录（同 round-56 mods_dir 的脱节）。"""
         open_local_path(self, os.path.join(inst.game_dir, "saves"), create=True)
+
+    def _open_saves_dialog(self, inst: Instance):
+        """round-267 存档管理页：世界图标 / 版本 / 体积 / 备份 / 直接进世界。
+
+        「进入游戏」不自己拼命令，转交主窗 ``_handle_play`` —— 启动前体检、
+        Java 选择、日志与进程登记都在那条链路上，另开一条必然漏掉某步。
+        """
+        from .saves_dialog import SavesDialog
+
+        mw = self.window()
+
+        def _enter(path: str) -> None:
+            handler = getattr(mw, "_handle_play", None)
+            if handler is None:
+                return
+            handler(inst, quick_play=path)
+
+        SavesDialog(inst, parent=self, on_enter=_enter).exec()
 
     # ── round-171 投影材料清单 / 存档地图（右侧菜单入口）──
     def _export_materials(self, inst: Instance):

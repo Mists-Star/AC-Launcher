@@ -38,6 +38,7 @@ from src.pages_browse import VersionsPage, StorePage
 from .frameless import FramelessHelper
 from .worker import ProgressWorker
 from .launch import launch_instance
+from .core.saves import quick_play_args
 from .settings_dialog import load_config, save_config, SettingsPage
 from .accounts import manager as accounts_manager, type_label, launch_identity
 from .paths import get_data_dir, get_resource_path
@@ -5917,7 +5918,7 @@ class MainWindow(QMainWindow):
         return True, applied > 0
 
     def _handle_play(self, inst: Instance, *, server: str | None = None,
-                     port: str | None = None):
+                     port: str | None = None, quick_play: str = ""):
         self._last_inst = inst  # round-46：记住实例，Java 选完可重试
         if self._play_worker is not None and self._play_worker.isRunning():
             # round-168：刚点过「取消启动」→ 说明还在收尾，别让玩家以为没反应。
@@ -6062,6 +6063,8 @@ class MainWindow(QMainWindow):
             launch_instance, inst, account, settings, log_dir=log_dir,
             server_override=server, port_override=port,
             java_override=_java_override, force_java=_force_java,
+            # round-267：存档页「进入世界」只给本次启动挂 Quick Play 参数。
+            extra_game_args=(quick_play_args(quick_play) if quick_play else None),
         )
         # round-177：同上，启动 worker 也走归属槽，取消/失败后不再抢状态栏。
         self._bind_status_worker(self._play_worker)

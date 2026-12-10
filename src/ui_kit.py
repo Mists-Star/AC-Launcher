@@ -349,6 +349,9 @@ def empty_state(icon_key: str, title: str, hint: str = "",
         hh = QLabel(hint)
         hh.setStyleSheet(f"font-size: {F_SM}px; color: {COLORS['text_sub']};")
         hh.setWordWrap(True)
+        # round-267：只设 maximumWidth 时 QLabel 会缩到「一行最短」，中文提示被
+        # 挤成 200px 宽的三四行窄柱。给一个下限，让它按「两行内的自然宽度」折行。
+        hh.setMinimumWidth(340)
         hh.setMaximumWidth(460)
         hh.setAlignment(Qt.AlignCenter)
         v.addWidget(hh, alignment=Qt.AlignCenter)

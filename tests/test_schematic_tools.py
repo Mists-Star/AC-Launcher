@@ -369,6 +369,13 @@ def chunk_nbt(cx: int, cz: int, top_y: int, surface: str = "minecraft:stone") ->
 
 
 def write_region(path: str, chunks: list[tuple[int, int, bytes]]) -> None:
+    # round-267：新版的维度目录是 dimensions/<ns>/<dim>/region（round-237 起
+    # region_path 按维度返回），测试却只建了老布局的 world/region → 写文件时
+    # FileNotFoundError，整条「投影/存档地图解析」在门禁里长期挂红。父目录
+    # 由写函数自己保证，测试就不用把布局假设抄一遍。
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     header = bytearray(8192)
     body = bytearray()
     sector = 2
@@ -553,10 +560,11 @@ check("无存档 → 画布显示空态提示", dlg.canvas._empty == t("map.no_s
 map_game = os.path.join(tmp, "map_game")
 os.makedirs(os.path.join(map_game, "saves", "W2"), exist_ok=True)
 write_gzip(os.path.join(map_game, "saves", "W2", "level.dat"), level)
-os.makedirs(os.path.join(map_game, "saves", "W2", "region"), exist_ok=True)
 import shutil  # noqa: E402
-shutil.copyfile(mca, wm.region_path(os.path.join(map_game, "saves", "W2"),
-                                    "overworld", 0, 0))
+# 同上：目标路径由 region_path 按维度布局给出，父目录必须先建好。
+_w2_mca = wm.region_path(os.path.join(map_game, "saves", "W2"), "overworld", 0, 0)
+os.makedirs(os.path.dirname(_w2_mca), exist_ok=True)
+shutil.copyfile(mca, _w2_mca)
 dlg2 = MapDialog(map_game)
 check("有存档 → 世界下拉已填充", dlg2.world_box.count() == 1,
       dlg2.world_box.count())
@@ -616,4 +624,12 @@ if fails:
 print("ALL CHECKS PASSED（round-171 投影 / 地图）")
 
 if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
+    # round-267：本文件自带 script 式判据并已 sys.exit，尾部再调 pytest.main
+    # 只会抛 NameError: pytest（顶部没导入）→ 门禁恒红。用 importlib 兜底，
+    # 有 pytest 就再跑一遍用例，没有就只走上面的 script 判据。
+    try:
+        import pytest
+    except ImportError:
+        pytest = None
+    if pytest is not None:
+        pytest.main([__file__, "-v"])

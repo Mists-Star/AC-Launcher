@@ -180,6 +180,8 @@ SUITES = [
      "test_round265_nav_hierarchy.py", "script"),
     ("本地化名称双语化（round-266）",
      "test_round266_localized_names.py", "script"),
+    ("存档层 世界/备份/QuickPlay（round-267）",
+     "test_round267_saves.py", "script"),
 ]
 SHOTS = "shots_all.py"
 

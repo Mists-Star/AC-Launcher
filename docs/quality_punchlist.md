@@ -2581,3 +2581,24 @@ needs_convert / NeoForge toml / 微软 token 刷新真机 / 崩溃现代签名�
 门禁：新测试 21 PASS（函数 + 真实 VersionsPage 构造 + UI 切语言 tag 判据）；全量 regress 90/35（上批 87/37，失败项无新增，219/255 波动项本轮 PASS）；compileall 全过。
 
 剩余：报告第 4 批（世界/存档层与分享层）需产品决策，单独立项。
+
+---
+
+## 五十六、round-267 存档层（2026-12-10）
+
+功能/美术横向审查第 4 批的**本地那半**（云同步仍单独立项）：
+
+- `src/core/saves.py`：level.dat（gzip NBT）→ 世界名 / 版本 / 模式 / 极限 / 最后游玩（ms→s，缺字段退目录名与 mtime）；icon.png 作图标；体积与降序列表。
+- 备份落在 `backups/worlds/<世界>/<时间戳>.zip`；还原前**自动备份当前世界**，校验 zip（testzip + 必须含 level.dat/region）、拒绝绝对路径与 `..`、解到同级临时目录再换位，失败保持原世界不动。
+- 删除是软删：移到 `backups/deleted/`，不用 rmtree。
+- `src/saves_dialog.py`：每行 图标 + 名称 + `版本·模式·体积` + 上次游玩，右侧 进入游戏（accent）/ 备份 / 还原 / 删除（danger）/ 打开目录；空目录走 `ui_kit.empty_state`。
+- Quick Play：`launch_instance(extra_game_args=...)` + `--quickPlaySingleplayer <目录名>`，只作用于本次启动、不写回实例。
+- 入口：实例页管理网格「存档管理」；进入游戏转交主窗 `_handle_play`，复用体检/Java/日志/进程链路。
+
+**顺带修的既有红项**：`ui_kit.empty_state` 提示补 340px 下限（原先被挤成窄柱）；`test_schematic_tools` 写 region 不建父目录 + 尾部未导入 pytest —— 「投影/存档地图解析」此前长期挂红，实际判据全过。
+
+**门禁**：新测试 44 PASS（真造 level.dat / region，含备份→改坏→还原物理回滚与三类坏 zip 拒绝）；全量 regress 92/34（上批 90/35）；compileall 全过。
+
+**术语决定**：「实例」不改「游戏版本」—— 与资源中心「版本库」及实例 `version` 字段撞车，回归面大于收益。
+
+**真机待验**：截图目检存档页（4 世界 / 空态）已做，见 `_shots_saves/`（临时目录，已清理）。未做：云同步、世界图标自定义、定时自动备份。

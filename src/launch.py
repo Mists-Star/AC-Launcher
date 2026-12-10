@@ -813,6 +813,10 @@ def launch_instance(
     # round-163 强制使用不兼容 Java：True 时不再因手动 Java 不兼容而拦截/
     # 自动切换，改由调用方（启动前确认框的三选一）显式授权。
     force_java: bool = False,
+    # round-267 存档层「直接进入世界」：调用方给一次性的额外游戏参数
+    # （如 --quickPlaySingleplayer <目录名>），只作用于本次启动、不写回实例，
+    # 也不进 game_args —— 否则「进入过一次世界」会变成永久自动进世界。
+    extra_game_args: list[str] | None = None,
 ):
     """Install (if needed) + assemble command + spawn. Returns (proc, log_path).
 
@@ -1190,6 +1194,10 @@ def launch_instance(
         # round-55 游戏附加参数：--server/--port 已由 mll 处理，其余令牌原文追加
         if extra_game:
             cmd = cmd + extra_game
+        # round-267 一次性参数（存档层 Quick Play）：排在 game_args 之后，
+        # 同键时后写的生效，符合「点了某个世界就进那个世界」的预期。
+        if extra_game_args:
+            cmd = cmd + [str(a) for a in extra_game_args]
         return cmd
 
     # round-52 阶段上报：补齐缺失库与原生文件（点第 3 步，解压 natives /
