@@ -4,7 +4,7 @@
 状态栏；取消或失败时只把 worker 从 ``_dl_workers`` 里 pop 掉，从不
 disconnect。而 ProgressWorker 的速度轮询线程与 stall 定时器仍在发信号，
 ``_set_progress`` 甚至 ``setVisible(True)`` 把进度条重新点亮。旧任务的
-残留计数（用户看到的「后面都是 9」）与新任务的正确值交替刷 → 闪烁。
+残留计数（「后面都是 9」）与新任务的正确值交替刷 → 闪烁。
 代码注释还误称「残留信号因 worker 已移出表而被丢弃」——被挡住的只有
 ``_on_download_progress`` 那一个带 guard 的槽。
 

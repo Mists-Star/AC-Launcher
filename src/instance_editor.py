@@ -1165,7 +1165,7 @@ class InstanceEditorPanel(QWidget):
         from .core.install import install_instance
         from .worker import ProgressWorker
         # round-245：补全前自愈矛盾元数据，否则按错的 loader/版本补全后
-        # 启动仍然失败（用户实测）。
+        # 启动仍然失败。
         try:
             from .core.instance_meta import heal_version_id
             heal_version_id(self._inst, persist=manager().save)
@@ -1184,7 +1184,7 @@ class InstanceEditorPanel(QWidget):
                        or cfg.get("java_path", "")),
             mirror=cfg.get("download_mirror", "official"),
             proxy=cfg.get("download_proxy", ""))
-        # ☠ 之前只连 finished/error → 下载全程无任何可见反馈，用户以为
+        # ☠ 之前只连 finished/error → 下载全程无任何可见反馈，表现为
         # "点补全只有提示、没拉起下载进程"。现在把状态/进度接到状态栏。
         self._repair_worker.status.connect(self._on_repair_status)
         self._repair_worker.progress.connect(self._on_repair_progress)

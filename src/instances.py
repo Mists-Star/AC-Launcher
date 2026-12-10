@@ -285,8 +285,8 @@ LAUNCHER_LABELS = {
     "Other": "导入",
 }
 
-# 来源启动器 → 原始展示名（round-86：用户允许「从其他启动器导入的实例
-# 显示来源」，launcher_label(show_original=True) 时使用）。
+# 来源启动器 → 原始展示名（round-86：从其他启动器导入的实例可显示来源，
+# launcher_label(show_original=True) 时使用）。
 LAUNCHER_NAMES = {
     "PCL-CE": "PCL2",
     "HMCL": "HMCL",

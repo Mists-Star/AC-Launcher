@@ -128,7 +128,7 @@ row = _na._cf_map_row({"id": 1, "logo": {"url":
 check("CF 作者头像 GIF 不再当项目图标", row["icon_url"] == "", row["icon_url"])
 # round-192 修正：原断言「CF avatars 路径（非 gif）也过滤」把**项目 logo 本身**
 # 也干掉了 —— CF 的项目图标就在 media.forgecdn.net/avatars/<modId>/<fileId>/，
-# 一刀切的实际后果是 CF 源一个图标都出不来（用户报「好多图标加载不出来」）。
+# 一刀切的实际后果是 CF 源一个图标都出不来（好多图标加载不出来）。
 # 正确规则：只有 .gif 动图要丢；普通 png/jpg 项目图标要保留，并且优先用
 # 256×256 的 thumbnailUrl（小图更快、更省下载槽）。
 row2 = _na._cf_map_row({"id": 2, "logo": {

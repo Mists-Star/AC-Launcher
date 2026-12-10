@@ -112,7 +112,7 @@ _theme_mode = "light"
 # 160/180/280。无障碍「减少动效」由 effects.set_reduce_motion 负责把
 # 过渡压成瞬时（本组 token 不随之改写，便于还原）。
 MOTION_INSTANT_MS = 90     # 按下 / 悬停等即时反馈
-# round-238：页面切换 160→190ms（用户反馈「太突兀、只有一点点抖动」）。
+# round-238：页面切换 160→190ms（原 160ms 偏短，观感像抖一下）。
 # 主流启动器导航过渡多在 100-180ms，取偏上限让渐入看得见但不拖沓。
 MOTION_QUICK_MS = 190      # 页面、列表淡入（最高频）
 MOTION_SETTLE_MS = 280     # 面板落位 / toast 进出
@@ -630,7 +630,7 @@ QDialog {
 /* ---- generic surfaces ---- */
 /* 用 QFrame[cls="card"] 明确限定：光 [cls="card"] 会被下面更具体的
    `QFrame { background: transparent; }` 规则覆盖 → 卡片失去背景/圆角，
-   变成黑框直角（用户反馈"数值统计黑框没圆角"）。
+   变成黑框直角（数值统计黑框没圆角）。
    保留无类型前缀的 [cls="card"] 作为非 QFrame 容器（QWidget 等）的兜底。 */
 QFrame[cls="card"] {
     background: $glassy;
@@ -740,8 +740,8 @@ QPushButton[cls="play"] {
     background: $accent;
     color: $text_on_accent;
     /* round-145 ②：原先 border: 2px solid $accent_press——浅色主题下
-       accent_press 是深紫近黑，按钮四周一圈「黑边/紫边」（用户反馈
-       「按钮留黑边/紫边不好看」）。去掉描边，hover/pressed 只靠底色变化。 */
+       accent_press 是深紫近黑，按钮四周一圈「黑边/紫边」（浅色主题下
+       尤为明显）。去掉描边，hover/pressed 只靠底色变化。 */
     border: none;
     border-radius: 12px;
     padding: 8px 24px;
@@ -894,7 +894,7 @@ QListWidget::item {
 }
 QListWidget::item:hover { background: $bg_hover; color: $text_main; }
 QListWidget::item:selected {
-    /* round-46 用户反馈：白主题下选中态 accent_soft 太浅看不清。
+    /* round-46：白主题下选中态 accent_soft 太浅看不清。
      * 改为 accent 实色底 + text_on_accent 白字（类似主按钮）——
      * 强对比，深浅主题都清晰。 */
     background: $accent;
@@ -918,8 +918,8 @@ QListWidget::item:selected {
 }
 
 /* ---- AC left sidebar (scoped by object name) ---- */
-/* round-144b：$band 壁纸垫底时透明 —— 用户反馈「左侧栏目会遮挡壁纸，
-   需要透明（非纯色背景时）」；非壁纸模式 $band == $bg_panel，外观不变。 */
+/* round-144b：$band 壁纸垫底时透明 —— 左侧栏目需要透明（非纯色背景时），
+   否则会遮挡壁纸；非壁纸模式 $band == $bg_panel，外观不变。 */
 #ac-nav {
     background: $band;
     border: none;
@@ -1050,7 +1050,7 @@ QRadioButton {
 }
 QRadioButton::indicator {
     width: 18px; height: 18px;
-    /* round-46 用户反馈"白色块看不见"：$border 在白主题下太浅（#E5E7EB），
+    /* round-46："白色块看不见"——$border 在白主题下太浅（#E5E7EB），
      * radio 圆圈在白背景几乎透明。改用 $text_sub（深灰）作为未选边框，可见。
      * 未选圆心随主题（light 白 / dark 深色），选中后换 accent。 */
     border: 2px solid $text_sub;

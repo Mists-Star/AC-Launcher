@@ -1,9 +1,10 @@
 """恢复「随包内置功能扩展」层：从 HEAD 取回被删的 bundled 代码块，保留远程索引层。"""
 import io
+import os
 import subprocess
 import sys
 
-REPO = "d:/Claw/mc_launcher"
+REPO = os.path.dirname(os.path.abspath(__file__))
 
 
 def head_text(path: str) -> str:

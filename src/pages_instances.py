@@ -2888,7 +2888,7 @@ class InstancesPage(QWidget):
             return
 
         # ☠ round-244 P0：这里原本漏了 `fn = fn_map[fmt]` 就直接
-        # `Worker(fn, ...)` → 按钮一点必抛 NameError（用户实测「根本导不进去」）。
+        # `Worker(fn, ...)` → 按钮一点必抛 NameError（根本导不进去）。
         # 同时把拖拽那条路径的重复实现合并进来，避免两边再次跑偏。
         self._run_pack_import(path, fmt)
 
@@ -3007,7 +3007,7 @@ class InstancesPage(QWidget):
             return
         # ☠ round-246：必须传 path！_parse_mrpack_info 要从 zip 里的
         # modrinth.index.json 读 loader/mods 数；上轮漏传 → UI 仍显示
-        # vanilla/0，用户实测「模组数量看不到、加载器识别不到」。
+        # vanilla/0，导致模组数量看不到、加载器识别不到。
         info = _parse_mrpack_info(raw, path)
         info["launch_version"] = launch_version
         dlg = _MrpackDialog(path, info, self)
@@ -3686,7 +3686,7 @@ class _MrpackDialog(QDialog):
         _cfg = load_config()
         # ☠ round-246 P0：这里原来用 Worker，而 Worker 只有 finished/error，
         # 根本没有 progress/status —— 对话框进度条从显示到结束一动不动，
-        # 用户实测「进度不涨」。换成 ProgressWorker 并接上状态/进度。
+        # 进度不涨。换成 ProgressWorker 并接上状态/进度。
         from .worker import ProgressWorker
         self._worker = ProgressWorker(
             install.install_mrpack, self.path, inst.mc_dir,
@@ -3778,7 +3778,7 @@ class _MrpackDialog(QDialog):
         # ☠ round-245 P0：install_mrpack 返回的 launch version id 以前被当
         # `_result` 丢弃 → 新建实例只有「预览时猜的」loader/game_version，
         # version_id 空或错，启动永远 "Version xxx was not found"，补全也
-        # 按错的 loader/game_version 去装（用户实测「补全了也必失败」）。
+        # 按错的 loader/game_version 去装（补全了也必失败）。
         # install_mrpack 真装的版本 id 才是启动的唯一真理源，必须回写落盘。
         if isinstance(result, str) and result:
             self._inst.version_id = result

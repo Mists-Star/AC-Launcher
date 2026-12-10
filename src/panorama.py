@@ -536,7 +536,7 @@ class PanoramaRenderer:
         painter.setClipPath(path)
         painter.setTransform(t)
         # round-146：1024px 贴图被重投影放大到屏幕，最近邻采样会给出块状/点状
-        # 杂色（用户感知为「噪点」）；显式打开平滑采样。
+        # 杂色（表现为「噪点」）；显式打开平滑采样。
         painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
         painter.drawImage(QPointF(0, 0), img)
         painter.restore()

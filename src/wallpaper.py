@@ -72,7 +72,7 @@ PANO_FRAME_MS = int(1000 / PANO_TICK_HZ)
 PANO_YAW_PER_TICK = 0.15
 # Degrees per second implied by the original tick rhythm (0.15 * 20 = 3 deg/s).
 PANO_YAW_PER_SEC = PANO_YAW_PER_TICK * PANO_TICK_HZ
-# round-146：原先 2 = 半分辨率缓冲再放大——用户看到「版本动态背景模糊」。
+# round-146：原先 2 = 半分辨率缓冲再放大——版本动态背景发虚。
 # 全景贴图本身是 1024×1024，半分辨率重投影等于先丢掉一半细节再插值放大。
 # 改为 1（按窗口原生分辨率重投影），配合 SmoothPixmapTransform 直接清晰。
 PANO_BUFFER_DIV = 1

@@ -305,7 +305,7 @@ def _install_after_import(inst, progress) -> None:
     """Install the game version + loader as part of the import (round-150).
 
     旧行为只写元数据：首次启动时 ``launch_instance`` 才发现版本/加载器没装，
-    弹「安装 / 修复游戏版本」（用户感知为「重启后打开又在补全版本」）；安装
+    弹「安装 / 修复游戏版本」（表现为「重启后打开又在补全版本」）；安装
     失败（官方 maven 超时）时每次启动都会重跑一遍。导入时一次性装好，
     之后的启动就是零下载直启。
 

@@ -51,7 +51,7 @@ from PySide6.QtWidgets import (
 # ☠ round-248：`from .effects import EFFECTS_ENABLED, MOTION_REDUCED` 是
 # **导入时的值快照**——main_window 后面调 set_effects_enabled()/set_reduce_motion()
 # 改的是 effects 模块的变量，这里的副本永远不更新 → 按钮反馈/波纹按错误的
-# 开关状态工作（用户实测"所有动画都失效"）。改为实时读模块属性。
+# 开关状态工作（表现为所有动画都失效）。改为实时读模块属性。
 try:
     from . import effects as _effects
 except Exception:  # noqa: BLE001

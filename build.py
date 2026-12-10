@@ -91,7 +91,7 @@ def _deploy_to_test_dir(src: str, dest: str) -> bool:
 
     round-247：不再做 .old-<时间戳> 留底。程序文件是构建产物、源码在 git，
     出问题重新构建覆盖即可；每轮留一份 117MB 的 _internal.old-* 纯属浪费磁盘
-    （用户实测一晚堆了好几份）。失败时也不回滚旧程序——返回 False 让用户
+    （一晚就能堆好几份）。失败时也不回滚旧程序——返回 False 让用户
     重跑构建，避免把"旧包能用"的假安全感保留下来。
     """
     if not os.path.isdir(dest):

@@ -1295,7 +1295,7 @@ body 也误用了 title 键；未映射的 `feature:xxx` 会把内部 key 原样
 
 | 项 | 结论 |
 |---|---|
-| 它是什么 | `main.py:212-255` 的**单实例互斥锁**，Qt `QLockFile` 写的 67 字节小文件，内容 = PID / 应用名 / 主机名 / UUID（本机当前是 `27608 / AC_Launcher / MISTS-STAR / 9ad20f1d…`）。**不是存档、不含账号或配置**，删了不丢玩家数据 |
+| 它是什么 | `main.py:212-255` 的**单实例互斥锁**，Qt `QLockFile` 写的 67 字节小文件，内容 = PID / 应用名 / 主机名 / UUID。**不是存档、不含账号或配置**，删了不丢玩家数据 |
 | 为什么要有 | 防止双击 exe / 卡住的进程再开第二个窗口（历史「双页」bug）。第二个进程 `tryLock` 失败 → `_raise_existing_instance()` 按品牌名找窗口并 `SetForegroundWindow` 提升已有窗口后退出；**连拿到锁的情况也会再扫一遍窗口**（round-96 修「教程背后露出页面」） |
 | 放哪 | `get_config_path("ac.lock")` = **exe 同级目录**（`src/paths.py:42-44`），所以部署目录里能看到它；配置本体是 `launcher_config.json`，玩家数据在 `data/` |
 | `ac.live.lock` | `AC_LIVE=1` 时用独立锁文件，让调试/live 实例与玩家正常启动器**并存**（`main.py:222-223`）。这解释了第一次冒烟没碰 `ac.lock` |

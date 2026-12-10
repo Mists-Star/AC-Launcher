@@ -553,7 +553,7 @@ def fade_page_transition(stack, index: int) -> None:
             end_pos = page.pos()
             # round-238：从当前位置接力。旧实现无条件 page.move(end+8) 瞬间
             # 跳到下方再滑回；若上一次上浮被打断、页面还停在偏移位，这一跳
-            # 会先从"半路"闪到"下方"——就是用户说的「抖动」。
+            # 会先从"半路"闪到"下方"，表现为一次画面抖动。
             now = page.pos()
             if abs(now.y() - end_pos.y()) < 2:
                 # 页面在正确位置 → 施加滑入起点

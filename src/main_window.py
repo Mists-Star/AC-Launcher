@@ -2984,7 +2984,7 @@ class MainWindow(QMainWindow):
         if getattr(inst, "external", False) and not allow_external:
             return
         # round-245：补全前先自愈矛盾元数据。否则 game_version/loader 与
-        # version_id 对不上时，补全按错的字段装（用户实测「补全了也启动失败」）。
+        # version_id 对不上时，补全按错的字段装（补全了也启动失败）。
         try:
             from .core.instance_meta import heal_version_id
             heal_version_id(inst, persist=self.inst_mgr.save)

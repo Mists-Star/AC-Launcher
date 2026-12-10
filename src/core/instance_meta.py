@@ -1,6 +1,6 @@
 """实例元数据的矛盾检测与自愈（round-245）。
 
-为什么需要：用户实测一个整合包导入的实例 ``game_version=1.21.4 / loader=vanilla``，
+为什么需要：一个整合包导入的实例 ``game_version=1.21.4 / loader=vanilla``，
 但 ``version_id=1.20.1-forge-47.4.0``。补全按 loader=vanilla 去装 1.21.4 原版，
 启动却按 version_id 找 1.20.1-forge —— 永远 ``Version ... was not found``。
 这种矛盾来自：编辑面板手改字段没走装/卸流程、旧版本残留、导入时只回写了一半。

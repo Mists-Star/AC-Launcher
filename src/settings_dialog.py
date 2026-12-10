@@ -1860,7 +1860,7 @@ class SettingsPage(QWidget):
 
     # ── 换肤收口（round-243）────────────────────────────────────────
     # 以前每个入口都是「set_xxx() + apply_qss()」各写一遍，于是：
-    #   ① 没有过渡，整窗瞬间换色（用户报的"外观更改卡顿"就是这一下的视觉跳变，
+    #   ① 没有过渡，整窗瞬间换色（"外观更改卡顿"就是这一下的视觉跳变，
     #      实测 QSS 编译 0~2ms、重绘 4~8ms，Qt 一点都不慢，是"跳"不是"卡"）；
     #   ② 5 处各写一遍，漏一处就出「设置页换了、别的页没换」的不一致。
     # 现在统一走主窗 retheme()：先盖一张当前画面，换完再淡出。
@@ -2277,7 +2277,7 @@ class SettingsPage(QWidget):
         qlay.setSpacing(4)
         ll.addWidget(self.java_quick_list)
         # round-251：scan 完成前先放空状态提示——否则打开设置页到扫描
-        # 完成这 1-2 秒内是一大块空白，用户以为功能坏了。
+        # 完成这 1-2 秒内是一大块空白，容易被误认为功能坏了。
         _hint = QLabel(t("settings.java_quick_empty"))
         _hint.setProperty("cls", "sub")
         qlay.addWidget(_hint)

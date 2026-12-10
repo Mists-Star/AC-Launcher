@@ -94,7 +94,7 @@ check("_colorref('#80FF0000') 丢掉 alpha", wr._colorref("#80FF0000") == 0x0000
 check("非法输入返回 None", wr._colorref("nope") is None and wr._colorref("") is None)
 
 
-print("\n[2] 浅色主题 → 深色标志必须是 0（用户看到的那条黑栏）")
+print("\n[2] 浅色主题 → 深色标志必须是 0（浅色主题下的黑栏）")
 theme.set_theme_mode("light")
 fake = install()
 try:

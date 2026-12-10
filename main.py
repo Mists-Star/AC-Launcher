@@ -185,7 +185,7 @@ def main():
 
     # 中文界面：QFileDialog / 标准对话框在 Windows 上默认用 Qt 自带翻译，
     # 但 PySide6 wheels 把 translations 目录放在 site-packages 里需要显式加载。
-    # 用户反馈文件选择器是英文（"Look in:", "File name:", "Open", "Cancel"），
+    # 文件选择器显示英文（"Look in:", "File name:", "Open", "Cancel"），
     # 说明 Qt 翻译没生效。强制 locale=zh_CN + 加载 qt_zh_CN.qm。
     from PySide6.QtCore import QLocale, QTranslator, QLibraryInfo
     QLocale.setDefault(QLocale("zh_CN"))
@@ -355,7 +355,7 @@ def main():
     if slim.eff(cfg, "splash_enabled") and os.environ.get("AC_NO_SPLASH") != "1":
         _log.write("6 splash construct\n"); _log.flush()
         # round-63：接入 SplashWindow 完整品牌动画（AC 字母自绘 + 旋转光晕
-        # + 标语打字 + 进度条）。AC 用 MC 像素字体渲染（用户指定 round-62），
+        # + 标语打字 + 进度条）。AC 用 MC 像素字体渲染（round-62 起），
         # 字体缺失回退矢量描边——logo 永不消失。
         from src.splash_window import SplashWindow
         splash = SplashWindow()
@@ -461,7 +461,7 @@ def main():
                 pass
             # round-125：已登录正版账号重启后自动补拉皮肤。皮肤只在登录时拉过一次，
             # 下次启动若本地无 active 条目，首页会退回 Steve、皮肤库显示为空——
-            # 用户会以为启动器认不出账号（见 MainWindow._startup_skin_refresh）。
+            # 表现为启动器认不出账号（见 MainWindow._startup_skin_refresh）。
             try:
                 QTimer.singleShot(1500, win._startup_skin_refresh)
             except Exception:
@@ -522,7 +522,7 @@ def main():
             # 导致教程弹窗背后露出启动器主页。
 
         # 新手教程：首次启动（launch_count < 3）弹出。
-        # round-30 用户反馈：教程前会闪现 ~1s 启动器主页——把 win.show() 挪到
+        # round-30：教程前会闪现 ~1s 启动器主页——把 win.show() 挪到
         # 教程完成之后，教程期间主窗口根本不显示（不 show，就不会露馅）。
         try:
             from src.onboarding import should_show_onboarding, OnboardingDialog
@@ -532,7 +532,7 @@ def main():
             _need_onboard = False
 
         if _need_onboard:
-            # round-46：用户反馈"教程和启动器一起出现"——回到原设计（教程期间主窗口
+            # round-46："教程和启动器一起出现"——回到原设计（教程期间主窗口
             # 不 show）。之前为治段错误改成"先 show 再弹"是错的方向，toast
             # double-delete 等根治后不需要主窗口先 show。
             # 延迟 1200ms：等 splash（3.5s）+ 淡出（1.6s）完全消失后弹教程
