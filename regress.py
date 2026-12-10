@@ -178,6 +178,8 @@ SUITES = [
      "test_round264_empty_state.py", "script"),
     ("导航层级（round-265）",
      "test_round265_nav_hierarchy.py", "script"),
+    ("本地化名称双语化（round-266）",
+     "test_round266_localized_names.py", "script"),
 ]
 SHOTS = "shots_all.py"
 

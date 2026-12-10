@@ -2566,3 +2566,18 @@ needs_convert / NeoForge toml / 微软 token 刷新真机 / 崩溃现代签名�
 **门禁**：新测试 15 PASS（离屏 Qt 构造 + 行映射可达性）；离屏截图展开/折叠两态目检分组一眼可分；全量 regress 87/37（上批 86/37，失败项逐条一致无新增）；compileall 全过。
 
 **剩余**：第 3 批 loader 双语化；第 4 批世界/存档与分享层（需产品决策）。
+
+---
+
+## 五十五、round-266 本地化名称双语化（2026-12-10）
+
+按功能/美术横向审查 §四第 3 批落地：
+
+- LOADER_NAMES / VERSION_TYPE_NAMES 移除写死中文（原版/正式版/快照），只留中英同名品牌名兜底。
+- 新增 _LOADER_T_KEYS / _VERSION_TYPE_T_KEYS，loader_name() / version_type_name() 调用期走 t()，切语言即时生效；20+ 调用点零改动。
+- i18n 新增 3 键，zh-CN/en-US 对齐 2189/2189。
+- 版本页 retranslate_ui() 补 _apply_filter() 重建卡片——版本卡 type tag 之前切英文仍留中文；走 _apply_filter 而非增量 _render_slice（后者不刷已有卡）。
+
+门禁：新测试 21 PASS（函数 + 真实 VersionsPage 构造 + UI 切语言 tag 判据）；全量 regress 90/35（上批 87/37，失败项无新增，219/255 波动项本轮 PASS）；compileall 全过。
+
+剩余：报告第 4 批（世界/存档层与分享层）需产品决策，单独立项。

@@ -11,8 +11,9 @@ picker later. Until then the default (zh-CN) is used everywhere.
 from __future__ import annotations
 
 # ---- loader id -> display name (shared by instance cards / new-instance) ---
+# round-266：需要翻译的名称走 t()（见 loader_name），本表只留中英同名的
+# 品牌名做兜底——旧版把「原版」写死在这里，英文 UI 也显示中文。
 LOADER_NAMES: dict[str, str] = {
-    "vanilla": "原版",
     "fabric": "Fabric",
     "forge": "Forge",
     "quilt": "Quilt",
@@ -25,9 +26,8 @@ LOADER_NAMES: dict[str, str] = {
 }
 
 # ---- version type id -> display name --------------------------------------
+# round-266：同上，release/snapshot 需翻译走 t()，本表只留中英同名项。
 VERSION_TYPE_NAMES: dict[str, str] = {
-    "release": "正式版",
-    "snapshot": "快照",
     "old_beta": "Beta",
     "old_alpha": "Alpha",
 }
@@ -1223,6 +1223,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "new_instance.name_placeholder": "留空将自动命名（如 1.20.1-Forge）",
         "new_instance.version": "游戏版本",
         "new_instance.loader": "模组加载器",
+        "loader.name.vanilla": "原版",
+        "version_type.release": "正式版",
+        "version_type.snapshot": "快照",
         "new_instance.save_to": "保存到：{path}",
         "new_instance.unnamed": "未命名实例",
         "new_instance.create": "创建",
@@ -3564,6 +3567,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "new_instance.name_placeholder": "Leave blank to auto-name (e.g. 1.20.1-Forge)",
         "new_instance.version": "Game version",
         "new_instance.loader": "Mod loader",
+        "loader.name.vanilla": "Vanilla",
+        "version_type.release": "Release",
+        "version_type.snapshot": "Snapshot",
         "new_instance.save_to": "Save to: {path}",
         "new_instance.create": "Create",
         "new_instance.cancel": "Cancel",
@@ -4751,11 +4757,25 @@ def t(key: str, *, default: str | None = None, **kwargs) -> str:
     return text
 
 
+# 需翻译的 id → t() 键；调用时查表（不是 import 时求值），切语言立即生效。
+_LOADER_T_KEYS = {"vanilla": "loader.name.vanilla"}
+_VERSION_TYPE_T_KEYS = {
+    "release": "version_type.release",
+    "snapshot": "version_type.snapshot",
+}
+
+
 def loader_name(loader_id: str) -> str:
     """Localized display name for a loader id (falls back to the id itself)."""
+    key = _LOADER_T_KEYS.get(loader_id)
+    if key:
+        return t(key)
     return LOADER_NAMES.get(loader_id, loader_id)
 
 
 def version_type_name(type_id: str) -> str:
     """Localized display name for a version type id."""
+    key = _VERSION_TYPE_T_KEYS.get(type_id)
+    if key:
+        return t(key)
     return VERSION_TYPE_NAMES.get(type_id, type_id)

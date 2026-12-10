@@ -518,6 +518,12 @@ class VersionsPage(QWidget):
             ("legacy", t("versions.filter_legacy")),
         ]:
             self.filter.set_text(key, lbl)
+        # round-266：版本卡的 type tag（正式版/快照）走 version_type_name()，
+        # 旧版 retranslate 只换标题和 pill、不重渲染卡片 → 切英文后 tag 留中文。
+        # 必须走 _apply_filter（清旧卡 + 按当前筛选重建，空态也会重建）——
+        # 直接调 _render_slice 是增量的，已有卡片不会被刷新。不触发网络。
+        if getattr(self, "_all_members", None):
+            self._apply_filter()
 
 
 # ---------------------------------------------------------------- Store

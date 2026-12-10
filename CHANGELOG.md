@@ -8,6 +8,19 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-266 本地化名称双语化（2026-12-10）— 功能/美术横向审查第 3 批
+
+按 `docs/launcher_feature_visual_diff_2026-12-09.md` §四第 3 批施工，修「英文模式漏中文」：
+
+- **写死中文移除**（`src/i18n.py`）：`LOADER_NAMES["vanilla"]="原版"`、`VERSION_TYPE_NAMES["release"|"snapshot"]="正式版/快照"` 从常量表移除；这两表只留中英同名的品牌名（Fabric / Forge / Beta …）做兜底。
+- **改走 t() 且调用期查表**：新增 `_LOADER_T_KEYS` / `_VERSION_TYPE_T_KEYS` 映射，`loader_name()` / `version_type_name()` 调用 t() 即时翻译——切语言不重启、不缓存 import 期值。全部 20+ 调用点无需改动。
+- **i18n 新增 3 键**（`loader.name.vanilla` / `version_type.release` / `version_type.snapshot`），zh-CN/en-US 对齐 2189/2189。
+- **版本卡 tag 随语言刷新**（`src/pages_browse.py`）：版本页 `retranslate_ui()` 原来只换标题和 pill，切英文后卡片 type tag 仍留中文；改为 `_apply_filter()` 按当前筛选重建（空态也重建、不触发网络）。
+
+**验证**：新测试 `tests/test_round266_localized_names.py` 21 PASS（含真实 VersionsPage 构造 + 切语言后 tag 文案判据）；全量 regress **90/35**（上批 87/37，+1 新批次、219/255 两条历史噪音本轮 PASS，失败项无新增）；compileall 全过。
+
+**未做（报告第 4 批）**：世界/存档层（Quick Play、世界图标、定时备份）与分享层（完整实例导出导入闭环 → 再谈云同步），需产品决策，单独立项。
+
 ## round-265 导航层级（2026-12-10）— 功能/美术横向审查第 2 批
 
 按 `docs/launcher_feature_visual_diff_2026-12-09.md` §四第 2 批施工，只改分组视觉信号，不改文案/顺序/功能：
