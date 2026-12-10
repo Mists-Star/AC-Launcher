@@ -15,6 +15,7 @@ from PySide6.QtGui import QDesktopServices, QPainter, QGuiApplication
 
 import os
 
+from . import ui_kit
 from .theme import COLORS, RoundedCard
 from .icons import icon
 from .i18n import t
@@ -314,6 +315,17 @@ class SkinDialog(QDialog):
         lay.addWidget(scroll, stretch=1)
         return page
 
+    # ----------------------------------------------------------- empty states
+    def _grid_empty(self, grid, key, title, hint, action_text, slot):
+        """跨列空态：图标 + 标题 + 提示 + 一个引导按钮（极简，accent 只给主操作）。"""
+        btn = QPushButton(t(action_text))
+        btn.setProperty("cls", "secondary")
+        btn.setMinimumHeight(34)
+        btn.setCursor(Qt.PointingHandCursor)
+        btn.clicked.connect(slot)
+        es = ui_kit.empty_state(key, t(title), t(hint), actions=[btn], icon_size=56)
+        grid.addWidget(es, 0, 0, 1, 3)
+
     # ----------------------------------------------------------- skins
     def _rebuild(self):
         # clear
@@ -325,10 +337,8 @@ class SkinDialog(QDialog):
         active = self._skins.active_of(self._account_id) if self._account_id else None
         skins = self._skins.list()
         if not skins:
-            empty = QLabel(t("skin.empty"))
-            empty.setProperty("cls", "sub")
-            empty.setAlignment(Qt.AlignCenter)
-            self.grid.addWidget(empty, 0, 0)
+            self._grid_empty(self.grid, "skin", "skin.empty_title",
+                             "skin.empty_hint", "skin.import", self._import)
             return
         cols = 3
         for i, s in enumerate(skins):
@@ -420,10 +430,9 @@ class SkinDialog(QDialog):
                   if self._account_id else None)
         capes = self._skins.list_capes()
         if not capes:
-            empty = QLabel(t("skin.cape_empty"))
-            empty.setProperty("cls", "sub")
-            empty.setAlignment(Qt.AlignCenter)
-            self.cape_grid.addWidget(empty, 0, 0)
+            self._grid_empty(self.cape_grid, "export", "skin.cape_empty_title",
+                             "skin.cape_empty_hint", "skin.cape_import",
+                             self._import_cape)
         else:
             cols = 3
             for i, c in enumerate(capes):

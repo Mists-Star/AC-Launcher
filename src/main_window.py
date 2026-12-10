@@ -882,6 +882,9 @@ class HomePage(QWidget):
         # round-146 已删掉侧栏选中条的同类竖条，首页 hero 这条是遗漏。
         hero = RoundedCard(radius=18)
         hero.setMinimumHeight(400)
+        # 空态门面：没有实例/账号时 hero 内容少，400px 只剩一团光晕+大片空白，
+        # 观感像没做完。按有无实例自适应（空 300 / 有 400），_refresh 驱动。
+        self.hero_card = hero
         hl = QHBoxLayout(hero)
         hl.setContentsMargins(32, 24, 26, 22)
         hl.setSpacing(26)
@@ -1241,6 +1244,9 @@ class HomePage(QWidget):
 
         if hasattr(self, "empty_cta") and self._alive(self.empty_cta):
             self.empty_cta.setVisible(inst is None)
+        # 空态 hero 收高：内容本来就少，压掉一截空白；有实例恢复完整高度。
+        if hasattr(self, "hero_card") and self._alive(self.hero_card):
+            self.hero_card.setMinimumHeight(300 if inst is None else 400)
 
         if inst is None:
             if hasattr(self, "inst_lbl") and self._alive(self.inst_lbl):

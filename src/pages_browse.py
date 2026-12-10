@@ -386,7 +386,25 @@ class VersionsPage(QWidget):
             more.clicked.connect(self._load_more)
             self._vbox.addWidget(more)
             self._more_btn = more
+        if not members:
+            clear = QPushButton(t("common.clear_search"))
+            clear.setProperty("cls", "secondary")
+            clear.setMinimumHeight(34)
+            clear.setCursor(Qt.PointingHandCursor)
+            clear.clicked.connect(self._clear_version_filters)
+            self._vbox.addWidget(ui_kit.empty_state(
+                "versions", t("versions.empty_title"),
+                t("versions.empty_hint"), actions=[clear], icon_size=56))
         self._vbox.addStretch(1)
+
+    def _clear_version_filters(self):
+        """空态引导：关键词与分组一起复位，回到完整版本列表。"""
+        self.search.blockSignals(True)
+        self.search.clear()
+        self.search.blockSignals(False)
+        self._filter_key = "all"
+        self.filter.set("all")
+        self._apply_filter()
 
     def _load_more(self):
         self._visible_limit += 60
@@ -1085,12 +1103,32 @@ class StorePage(QWidget):
             self._vbox.addWidget(card)
             if not reset:
                 fade_in_widget(card)
+        # 空结果门面：完整加载、无结果、非 SWR/链接解析时补一个带引导按钮的
+        # 空态（旧版只有 status 一行小灰字，占据整屏白底像没做完）。渐进首帧
+        # partial=True 不插——迟到结果还会增量补卡，空态会挡住它们。
+        if (not partial and not swr and not self._mods
+                and empty_hint != "cf_no_key"):
+            clear = QPushButton(t("common.clear_search"))
+            clear.setProperty("cls", "secondary")
+            clear.setMinimumHeight(34)
+            clear.setCursor(Qt.PointingHandCursor)
+            clear.clicked.connect(self._clear_store_search)
+            self._vbox.addWidget(ui_kit.empty_state(
+                "store", t("store.empty_title"), t("store.empty_hint"),
+                actions=[clear], icon_size=56))
         if reset and mods and not partial:
             fade_in_widget(self.scroll.viewport())
         QTimer.singleShot(0, self._pump_icons)
         if not partial:
             # 完整结果已上屏：之后迟到的源回调走去重增量补卡，不整页覆盖。
             self._partial_done_gen = self._load_gen
+
+    def _clear_store_search(self):
+        """空态引导：只清关键词重搜，保留玩家在侧栏显式选的筛选。"""
+        self.search.blockSignals(True)
+        self.search.clear()
+        self.search.blockSignals(False)
+        self._search_timer.start()
 
     def _on_source_partial(self, label: str, hits, gen: int):
         """某个源一返回就渲染（round-207）。
