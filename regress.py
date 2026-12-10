@@ -176,6 +176,8 @@ SUITES = [
      "test_round263_structural_batch5.py", "script"),
     ("空状态门面（round-264）",
      "test_round264_empty_state.py", "script"),
+    ("导航层级（round-265）",
+     "test_round265_nav_hierarchy.py", "script"),
 ]
 SHOTS = "shots_all.py"
 

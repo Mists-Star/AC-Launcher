@@ -1948,10 +1948,23 @@ class _IconNavDelegate(QStyledItemDelegate):
     """
 
     ROW_H = 48
+    SEP_H = 12  # round-265：折叠态分组之间的细分隔行高度
 
     def paint(self, painter, option, index):
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
+        # round-265：分隔行只画一条居中细线，不画 item 背景/hover/选中态
+        # （它 NoItemFlags，永远不会被选中）。保持与展开态一致的分组信号。
+        if opt.text == "\u0000sep":
+            r = opt.rect
+            y = r.y() + r.height() / 2.0
+            pen = painter.pen()
+            pen.setColor(QColor(COLORS["border_light"]))
+            pen.setWidth(1)
+            painter.setPen(pen)
+            painter.drawLine(QPointF(r.x() + 16, y),
+                             QPointF(r.right() - 16, y))
+            return
         # Resolve the glyph pixmap BEFORE touching ``opt.icon``: in PySide6 the
         # ``icon`` property getter shares the member's data pointer, so
         # ``opt.icon = QIcon()`` also nulls a previously captured reference
@@ -1978,6 +1991,8 @@ class _IconNavDelegate(QStyledItemDelegate):
                                    r.y() + (r.height() - h) / 2.0), pm)
 
     def sizeHint(self, option, index):
+        if index.data(Qt.DisplayRole) == "\u0000sep":
+            return QSize(0, self.SEP_H)
         s = super().sizeHint(option, index)
         return QSize(s.width(), self.ROW_H)
 
@@ -4196,11 +4211,18 @@ class MainWindow(QMainWindow):
         # 只有图标时要自己居中画图标（默认委托会把图标推到文字起始处）
         nav.setItemDelegate(
             _IconNavDelegate(nav) if icons_only else QStyledItemDelegate(nav))
-        for group_title, items in NAV_GROUPS:
+        for gi, (group_title, items) in enumerate(NAV_GROUPS):
+            # round-265：折叠图标态没有文字分组标题——在每个带标题的分组前
+            # 插一条极淡细线，保持与展开态一致的分组信号。首页主项（gi=0，
+            # 无标题）不插，避免顶部孤线；_nav_row_map 只记真实项，分隔行不占 key。
+            if icons_only and group_title is not None and gi > 0:
+                sep = QListWidgetItem("\u0000sep")
+                sep.setFlags(Qt.NoItemFlags)
+                nav.addItem(sep)
             if group_title is not None and not icons_only:
                 hdr = QListWidgetItem()
                 hdr.setFlags(Qt.NoItemFlags)          # not clickable
-                hdr.setSizeHint(QSize(0, 26))
+                hdr.setSizeHint(QSize(0, 32))
                 nav.addItem(hdr)
                 hlabel = QLabel("   " + t(group_title))
                 hlabel.setProperty("cls", "nav-group")
@@ -4221,7 +4243,7 @@ class MainWindow(QMainWindow):
             if not icons_only:
                 hdr = QListWidgetItem()
                 hdr.setFlags(Qt.NoItemFlags)
-                hdr.setSizeHint(QSize(0, 26))
+                hdr.setSizeHint(QSize(0, 32))
                 nav.addItem(hdr)
                 hlabel = QLabel("   " + t("nav.group.extensions"))
                 hlabel.setProperty("cls", "nav-group")

@@ -905,16 +905,20 @@ QListWidget::item:selected {
 }
 
 /* 左侧导航分组标题（不可选灰字，功能区分化） */
+/* round-265：分组标题加一条细分隔线 + 拉开字距——旧版只靠字号灰字区分，
+ * 扫视时整列像散开的条目。线走 $border_light（不新增 accent 面积），
+ * 只画顶边，把上一组与本组切开；padding-top 同步 +6 给线留呼吸。 */
 [cls="nav-group"] {
     color: $text_sub;
     font-size: ${f_xs}px;
     font-weight: 700;
-    letter-spacing: 1px;
+    letter-spacing: 2px;
     background: transparent;
     border: none;
+    border-top: 1px solid $border_light;
     /* round-124：分组行高 26px、字号 11px，原 padding 上下合计 18px 只剩
      * 8px 内容区，文字被压成 2–3px 的灰条。改为 5px/4px，内容区 17px。 */
-    padding: 5px 0 4px 18px;
+    padding: 11px 0 4px 18px;
 }
 
 /* ---- AC left sidebar (scoped by object name) ---- */

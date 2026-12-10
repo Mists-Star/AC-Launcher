@@ -8,6 +8,17 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-265 导航层级（2026-12-10）— 功能/美术横向审查第 2 批
+
+按 `docs/launcher_feature_visual_diff_2026-12-09.md` §四第 2 批施工，只改分组视觉信号，不改文案/顺序/功能：
+
+- **展开态分组标题**（`src/theme.py`）：加一条顶边细分隔线（`$border_light`，不新增 accent 面积）、字距 1px→2px、padding-top 5→11px，header 行高 26→32px（`src/main_window.py`）容纳新线，避免 11px 字被压成灰条。
+- **折叠图标态一致性**（`src/main_window.py`）：图标模式下分组标题隐藏导致无分组信号——在每个带标题分组前插 12px 细分隔行（`_IconNavDelegate` 只画淡线、不画 item 背景/选中态），`NoItemFlags` 不可选，且 `_nav_row_map` 只记真实项、分隔行不占 key。
+
+**验证**：新测试 `tests/test_round265_nav_hierarchy.py` 15 PASS（含离屏 Qt 构造、分隔行不占 key、所有导航 key 可达）；离屏截图两态目检分组一眼可分；全量 regress **87/37**（上批 86/37，+1 为新批次 PASS，失败项与上批逐条一致、无新增）；compileall 全过。
+
+**未做（报告第 3-4 批）**：英文模式 loader 名双语化；世界/存档层与分享层（需产品决策）。
+
 ## round-264 空状态门面（2026-12-10）— 功能/美术横向审查第 1 批
 
 按 `docs/launcher_feature_visual_diff_2026-12-09.md` §四第 1 批施工，只补视觉与引导，不加功能、不动极简基调：
