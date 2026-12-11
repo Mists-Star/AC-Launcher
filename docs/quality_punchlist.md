@@ -2602,3 +2602,22 @@ needs_convert / NeoForge toml / 微软 token 刷新真机 / 崩溃现代签名�
 **术语决定**：「实例」不改「游戏版本」—— 与资源中心「版本库」及实例 `version` 字段撞车，回归面大于收益。
 
 **真机待验**：截图目检存档页（4 世界 / 空态）已做，见 `_shots_saves/`（临时目录，已清理）。未做：云同步、世界图标自定义、定时自动备份。
+
+---
+
+## 五十七、2026-12-11 致命缺陷与设计问题审查（只审不改）
+
+报告：`docs/audit_2026-12-11_fatal_design.md`。方法：全库高危模式静态走查 + 怀疑点物理探针，不引用旧台账。
+
+**P0：0 条**（判定 = 单次常规操作即可丢档/起不来/必崩）。
+
+**P1（3 条）**
+1. 存档页对「实例正在运行」无护栏 —— `src/saves_dialog.py:284/320/299`；对照实例删除有 `_guard_running`（`src/pages_instances.py:2406`）。运行中还原会边写边换位世界目录 → 存档分叉甚至损坏；删除会把在用目录搬走。
+2. 还原中断在 `saves/` 留「幻影世界」—— `src/core/saves.py:289/300` 把 tmp/old 放在世界目录同级，`world_map.list_worlds:100` 只判 level.dat。实测构造三个目录 → 列表返回 3 个世界，含两个残骸。
+3. 世界删除只软删、无恢复入口 —— `src/core/saves.py:326`；`saves_dialog.py` 全文无 `backups/deleted/` 读取。实例侧有完整回收站 UI（`pages_instances.py:1493/1601`），两边不一致。
+
+**P2（6 条）**：存档页操作可并发（`saves_dialog.py:218/272/307` 单槽 worker）；`ui_kit.empty_state` 最小宽 362 → 容器 <376 出横向滚动条（实测）；配置坏 JSON 静默回落且坏文件会被下次保存覆盖；切语言 `_apply_filter` 使版本列表跳回顶部（`pages_browse.py:526`）；Quick Play 对 <1.20 无效且无提示；`instance_editor:1096` 路径 join 防御性缺口。
+
+**已排除**：finished 回调内 isRunning 仍为真（实测 False）；UI 线程 `.wait()` 0 处；配置坏/锁残留不会导致起不来；库内 `sys.exit` 0 处。
+
+**未修**：本轮只审。建议顺序 P1-1 → P1-2 → P1-3 → P2-3/4/5。
