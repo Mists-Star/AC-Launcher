@@ -2621,3 +2621,23 @@ needs_convert / NeoForge toml / 微软 token 刷新真机 / 崩溃现代签名�
 **已排除**：finished 回调内 isRunning 仍为真（实测 False）；UI 线程 `.wait()` 0 处；配置坏/锁残留不会导致起不来；库内 `sys.exit` 0 处。
 
 **未修**：本轮只审。建议顺序 P1-1 → P1-2 → P1-3 → P2-3/4/5。
+
+---
+
+## 五十八、2026-12-22 全方位审查（只读）
+
+报告：`docs/audit_2026-12-22_full.md`。三查：KB 06 + WORKFLOW §6 + 00-anchor；skill：design-vs-runtime-audit / design-review。
+基线：compileall 全过、i18n 2222/2222、全量 regress 93/33（无新增失败）。
+
+**P0：0**。**P1：5**（12-11 三条未修 + 本轮两条）：
+1. 存档页缺「实例运行中」护栏（`saves_dialog.py:284/320/299`）；
+2. 还原中断在 `saves/` 留幻影世界（`core/saves.py:289/300` + `world_map.py:100`）；
+3. 世界删除只软删、无恢复入口（`core/saves.py:326`）；
+4. **新**：中文 Windows 子进程 GBK 解码崩 `_readerthread` —— `core/easytier.py:294/306`、`launch.py:210` 用 `text=True` 未设 `errors="replace"`；跑 shots_all 实测复现 3 次 `UnicodeDecodeError byte 0xd3`，EasyTier IP 探测静默失效。`core/shared_libs.py:82` 已有正确范例未同步。
+5. **新**：开源脱敏漏文档侧 —— 全仓 108 处「用户反馈/实测/拍板」对话转述（CHANGELOG 60、punchlist 16 等）+ TRAE/WorkBuddy 内部工具名；此前只脱敏了 src/tests/punchlist。
+
+**P2：8**：12-11 六条 + 存档双入口语义重叠（`pages_instances.py:1865` 对话框 vs `:1909` 只开目录）+ `theme.py:946` 工具名残留。
+
+**已排除**：shots_all 侧栏高亮不动与页面全白 = 脚本直调 `_on_nav` 未走 `currentRowChanged` + `_switch_stack` 淡入未跑完的伪影，非应用 bug。
+
+**未修**：本轮只审。建议首批 P1-1/2/3 + P1-4（3 行），文档脱敏单独一批。
