@@ -161,6 +161,7 @@ def _msgbox(
     buttons: tuple[str, ...] = ("Yes", "No"),
     *,
     safe_default: str | None = None,
+    accent_last: bool = True,
 ) -> str | None:
     """Show a themed confirmation/info dialog. Returns button text or None.
 
@@ -217,16 +218,21 @@ def _msgbox(
     btn_row = QHBoxLayout()
     btn_row.addStretch(1)
     clicked = [None]
+    # round-275 F-005：规范键（Yes/No/OK）决定返回值语义，显示文案走 t()；
+    # 自定义按钮文案（ask 传入）不在映射表中，原样显示并返回原文。
+    from .i18n import t as _t
+    _CANON_LABELS = {"Yes": "common.yes", "No": "common.no", "OK": "common.ok"}
+
     def _make_cb(lbl):
         def _cb():
             clicked[0] = lbl
             dlg.accept()
         return _cb
     for label in reversed(buttons):
-        btn = QPushButton(label)
+        btn = QPushButton(_t(_CANON_LABELS[label]) if label in _CANON_LABELS else label)
         btn.setMinimumHeight(34)
         btn.setMinimumWidth(70)
-        if label == buttons[-1]:
+        if accent_last and label == buttons[-1]:
             btn.setProperty("cls", "accent")
         # round-228 P0-2：按钮按 reversed(buttons) 建，Qt 会自动把第一个
         # autoDefault 按钮当成「回车 = 点它」——而 confirm() 的按钮是
@@ -258,7 +264,8 @@ def confirm(parent, title: str, text: str, detail: str = "", **kw) -> bool:
     round-228 P0-2：破坏性操作不能被「随手回车」确认，键盘默认给「No」。
     """
     return _msgbox(parent, title, text, detail, icon="warning",
-                   buttons=("No", "Yes"), safe_default="No") == "Yes"
+                   buttons=("No", "Yes"), safe_default="No",
+                   accent_last=False) == "Yes"
 
 
 def ask(parent, title: str, text: str, buttons: tuple[str, ...],
@@ -352,14 +359,17 @@ def text_input(parent, title: str, label: str, default: str = "",
     btn_row = QHBoxLayout()
     btn_row.addStretch(1)
     cancel_btn = QPushButton(t("common.cancel"))
+    cancel_btn.setAutoDefault(False)  # round-275 F-020：回车不得落在「取消」
     cancel_btn.setMinimumHeight(34)
     cancel_btn.setMinimumWidth(80)
     cancel_btn.clicked.connect(lambda: dlg.done(0))
     ok_btn = QPushButton(t("common.ok"))
+    ok_btn.setDefault(True)
     ok_btn.setMinimumHeight(34)
     ok_btn.setMinimumWidth(80)
     ok_btn.setProperty("cls", "accent")
     ok_btn.clicked.connect(lambda: dlg.done(1))
+    edit.returnPressed.connect(lambda: dlg.done(1))
     btn_row.addWidget(cancel_btn)
     btn_row.addWidget(ok_btn)
     lay.addLayout(btn_row)

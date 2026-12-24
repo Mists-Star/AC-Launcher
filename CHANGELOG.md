@@ -8,6 +8,24 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-274 / 275（2026-12-24）— 交互×竞品审查第二阶段批 3 + 批 5
+
+### round-274 批 3：导航布局与快捷键（F-001/004/011/012/013）
+- **取消单成员假分组**（`src/main_window.py`）：`NAV_GROUPS` 由 5 个带标题分组精简为 3 个（每组至少 2 项），分组头 32px。
+- **关闭 uniformItemSizes + 按需竖滚动条**：分组头 32px、折叠分隔行 12px、普通条目 48px 各按 `sizeHint` 排布；几何探针实测「设置」入口底边从 895px 降到 491px（折叠态 467px），1100×720 / 900×600 / 最大化下首屏全可见。
+- **折叠保留高亮与单键落盘**（F-011）：`_populate_ac_nav(select_key=...)` 在重建后恢复当前页 key，`_toggle_nav_collapsed` 不再拨回首页；折叠状态只合并写 `nav_collapsed` 单键。
+- **F-004**：dialog-only 项（account）不改写 `_last_page_row`，lobby 已为真实页面并同步导航。
+- **F-013**：F5 按当前页分发刷新（不再误刷隐藏实例页）；注册 `Ctrl+,` 直达设置页。
+- 验证：`tests/test_round274_nav_layout.py` 17 PASS；三尺寸几何探针全可见。
+
+### round-275 批 5：资源中心与弹窗细节（F-002/005/006/009/020）
+- **F-002**：`store.meta` 模板移除 `{downloads:,}`（调用方已传 `ui_kit.format_count` 格式化字符串），消除全站唯一占位泄漏。
+- **F-005**：`_msgbox` 规范键（Yes/No/OK）决定返回值语义，显示按钮走 `t("common.yes|no|ok")`，英文界面不再出现硬编码 Yes/No/OK；`confirm` 关闭主按钮紫色 accent，保持默认「否」防误删。
+- **F-006**：新增 `instances.delete_external_confirm` / `instances.delete_external_warn`，两处删除确认按 `inst.external` 分支，如实说明「仅删启动器记录、不动磁盘文件」；执行体零改动。
+- **F-009**：分页「回到首页」改「第一页」，消除与侧栏首页歧义。
+- **F-020**：`text_input` 取消按钮关 `autoDefault`、确定按钮 `setDefault(True)` 并接 `edit.returnPressed`，回车提交而非丢弃输入。
+- 验证：`tests/test_round275_store_dialogs.py` 16 PASS（模态以假 exec 捕获真实按钮属性与 returnPressed 信号）；i18n 2241/2241 对齐。
+
 ## round-273（2026-12-24）— 交互×竞品审查第二阶段批 4：语言跟随系统与控件重译
 
 按产品裁定落 `docs/ui_interaction_competitor_audit_2026-12-23.md` §十第 4 项与 §十一批 4（F-008 / F-032）。

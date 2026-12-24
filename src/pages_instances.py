@@ -2444,16 +2444,19 @@ class InstancesPage(QWidget):
         from .win_rounded import confirm, toast
         if self._guard_running(inst.id):
             return
-        # round-250：与列表页删除入口统一——都带上路径与"会删真实文件"警告。
-        # 旧实现详情底部按钮的确认框只有一句"确认删除？"，玩家看不到
-        # 会删掉哪些内容（功能分化/对外显示问题）。
-        if not confirm(
-            self, t("instances.delete_title"),
-            t("instances.delete_confirm", name=inst.name),
-            detail=t("instances.delete_path", path=inst.mc_dir)
-                   + "\n\n"
-                   + t("instances.delete_warn"),
-        ):
+        # round-275 F-006：外部实例只删启动器记录，确认文案如实说明，不动执行体。
+        if getattr(inst, "external", False):
+            ok = confirm(
+                self, t("instances.delete_title"),
+                t("instances.delete_external_confirm", name=inst.name),
+                detail=t("instances.delete_external_warn"))
+        else:
+            ok = confirm(
+                self, t("instances.delete_title"),
+                t("instances.delete_confirm", name=inst.name),
+                detail=t("instances.delete_path", path=inst.mc_dir)
+                       + "\n\n" + t("instances.delete_warn"))
+        if not ok:
             return
         failed = self.mgr.remove(inst.id)
         self._report_delete_leftovers(inst, failed)
@@ -3090,14 +3093,19 @@ class InstancesPage(QWidget):
             return
         if self._guard_running(inst_id):
             return
-        if not confirm(
-            self,
-            t("instances.delete_title"),
-            t("instances.delete_confirm", name=inst.name),
-            detail=t("instances.delete_path", path=inst.mc_dir)
-                   + "\n\n"
-                   + t("instances.delete_warn"),
-        ):
+        # round-275 F-006：外部实例如实文案（与详情底部入口同口径）
+        if getattr(inst, "external", False):
+            ok = confirm(
+                self, t("instances.delete_title"),
+                t("instances.delete_external_confirm", name=inst.name),
+                detail=t("instances.delete_external_warn"))
+        else:
+            ok = confirm(
+                self, t("instances.delete_title"),
+                t("instances.delete_confirm", name=inst.name),
+                detail=t("instances.delete_path", path=inst.mc_dir)
+                       + "\n\n" + t("instances.delete_warn"))
+        if not ok:
             return
         self._report_delete_leftovers(inst, self.mgr.remove(inst_id))
         if self._selected_id == inst_id:

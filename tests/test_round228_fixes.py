@@ -23,6 +23,7 @@ app = QApplication.instance() or QApplication([])
 
 from src import paths                                 # noqa: E402
 from src import win_rounded                           # noqa: E402
+from src.i18n import t                                # noqa: E402
 from src.mod_list import ModListPanel                 # noqa: E402
 from src.core.mod_check import _parse_jar             # noqa: E402
 from src.store_detail import StoreDetailPanel         # noqa: E402
@@ -63,7 +64,8 @@ res, snap = _press_enter(
     lambda: win_rounded.confirm(None, "删除实例", "确定删除？"))
 check("P0-2 删除确认框按回车不再删除", res is False, str(res))
 check("P0-2 所有按钮 autoDefault 已关", not any(snap.get("autodefault", [True])))
-check("P0-2 键盘默认落在 No", snap.get("defaults") == ["No"],
+# round-275：按钮显示走 t()，仍以规范键 No 作默认安全键
+check("P0-2 键盘默认落在 No", snap.get("defaults") == [t("common.no")],
       str(snap.get("defaults")))
 
 res, _ = _press_enter(
@@ -78,7 +80,7 @@ def _click_yes():
         if w is None:
             return
         for b in w.findChildren(QPushButton):
-            if b.text() == "Yes":
+            if b.text() == t("common.yes"):
                 b.click()
                 return
         if w.isVisible():

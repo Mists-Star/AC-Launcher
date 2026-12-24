@@ -89,10 +89,9 @@ NAV_GROUPS = [
         ("nav.instances", "instances"),
         ("nav.mods", "mods"),
         ("nav.versions", "versions"),
+        ("lobby.nav_lobby", "lobby"),
     ]),
-    ("nav.group.resource", [("nav.store", "store")]),
-    ("nav.group.multiplayer", [("lobby.nav_lobby", "lobby")]),
-    ("nav.group.tools", [("pcl2.nav_toolbox", "toolbox")]),
+    ("nav.group.resource", [("nav.store", "store"), ("pcl2.nav_toolbox", "toolbox")]),
     ("nav.group.system", [("nav.account", "account"), ("nav.settings", "settings")]),
 ]
 
@@ -2617,8 +2616,14 @@ class MainWindow(QMainWindow):
                       activated=self._shortcut_duplicate)
             QShortcut(QKeySequence("F5"), self,
                       activated=self._shortcut_refresh)
+            # round-273 F-013：Ctrl+, 与主流启动器一致，直达设置页。
+            QShortcut(QKeySequence("Ctrl+,"), self,
+                      activated=self._show_settings)
         except Exception:
             pass
+
+    def _show_settings(self):
+        self._show_page("settings")
 
     def _shortcut_new_instance(self):
         try:
@@ -2637,10 +2642,18 @@ class MainWindow(QMainWindow):
             pass
 
     def _shortcut_refresh(self):
-        try:
-            self.instances_page.refresh()
-        except Exception:
-            pass
+        """round-273 F-013：F5 刷新当前页，非实例页不再误刷隐藏的实例页。"""
+        cur = self.stack.currentWidget()
+        for name in ("refresh", "_refresh"):
+            fn = getattr(cur, name, None)
+            if callable(fn):
+                try:
+                    fn()
+                    return
+                except TypeError:  # 需要参数的 _refresh，交给下一候选
+                    continue
+                except Exception:  # noqa: BLE001 - 页面刷新失败不阻断快捷键
+                    return
     def current_instance(self) -> Instance | None:
         return self.inst_mgr.current()
 
@@ -4007,14 +4020,17 @@ class MainWindow(QMainWindow):
         _w = 56 if self._nav_icons_only else 184
         nav.setMinimumWidth(_w)
         nav.setMaximumWidth(_w)
-        nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # round-273 F-001/F-012：内容超出时显示细竖滚动条作为视觉提示；
+        # 关闭 uniformItemSizes，让 32px 分组头、12px 折叠分隔行与 48px 条目
+        # 各按 sizeHint 排布（此前被统一撑成 64/48px，设置入口被挤出首屏）。
+        nav.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         # 图标模式的条目宽度跟视口一致（否则比视口宽 1px → 底部横向滚动条冒出来）
         nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         nav.setResizeMode(QListView.Adjust)
         nav.setIconSize(QSize(22, 22))
         nav.setSpacing(0)  # 不要额外间距，留给 QSS padding
         nav.setContentsMargins(6, 4, 6, 4)
-        nav.setUniformItemSizes(True)  # 性能 + 固定行高
+        nav.setUniformItemSizes(False)
         nav.setProperty("compact", "true" if self._nav_icons_only else "false")
         nav.currentRowChanged.connect(self._on_nav)
         self.nav = nav
@@ -4028,9 +4044,12 @@ class MainWindow(QMainWindow):
 
     def _toggle_nav_collapsed(self):
         """round-107 侧栏收起/展开（图标模式）：重建导航 + 宽度动画，状态持久化。"""
+        # round-273 F-011：折叠前记下当前页 key，重建后恢复同一行高亮
+        # （此前写死 setCurrentRow(0) 把高亮拨回首页却不切页面 → 再点首页无反应）。
+        saved_key = self._nav_row_map.get(self.nav.currentRow())
         self._nav_icons_only = not getattr(self, "_nav_icons_only", False)
         target = 56 if self._nav_icons_only else 184
-        self._populate_ac_nav()
+        self._populate_ac_nav(select_key=saved_key)
         try:
             self.nav.setProperty("compact", "true" if self._nav_icons_only else "false")
             self.nav.style().unpolish(self.nav)
@@ -4065,8 +4084,12 @@ class MainWindow(QMainWindow):
             anim.start()
             self._nav_anim = anim  # 防 GC
         try:
+            # round-273 F-011：折叠状态只写单个配置键，不用旧内存 cfg 全量覆盖磁盘。
+            from .settings_dialog import load_config as _load_cfg
+            disk = _load_cfg()
+            disk["nav_collapsed"] = self._nav_icons_only
+            save_config(disk)
             self.cfg["nav_collapsed"] = self._nav_icons_only
-            save_config(self.cfg)
         except Exception:
             pass
         try:
@@ -4076,7 +4099,7 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
-    def _populate_ac_nav(self):
+    def _populate_ac_nav(self, *, select_key: str | None = None):
         """(Re)build the grouped left sidebar.
 
         Group headers are non-selectable rows (NoItemFlags) with a small grey
@@ -4137,8 +4160,10 @@ class MainWindow(QMainWindow):
                     it.setSizeHint(QSize(0, _IconNavDelegate.ROW_H))
                 nav.addItem(it)
                 self._nav_row_map[nav.count() - 1] = key
-        # select the home row (first entry, no header above it → row 0)
-        nav.setCurrentRow(0)
+        # round-273 F-011：重建导航时恢复当前页高亮（折叠/展开只换图标形态，
+        # 不把内容栈切回首页）；无 select_key 时默认首页行 0。
+        row = self._nav_row(select_key) if select_key else 0
+        nav.setCurrentRow(row)
         nav.blockSignals(False)
 
     def _nav_row(self, key: str) -> int:

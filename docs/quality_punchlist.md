@@ -79,20 +79,10 @@
 | OLD-49 | P2 | 四十五、交付后复扫「哪里没做好」 | 批量更新部分模组失败时仍弹已更新成功数，失败项还被移出待更新筛选 | src/mod_updater.py:175（update_mods 只返回成功整数 ok，备份失败 continue 不记录失败明细（171-175））; src/mod_list.py:756（_fin 清空全部待更新标记（含失败项）（756））; src/mod_list.py:759（toast 只报成功数 N 不提失败数（759）） | 让 update_mods 返回失败清单并在汇总里提示重试 | 旧账 L2333 | 代码核实待运行复验 |
 | OLD-50 | P3 | 四十五、交付后复扫「哪里没做好」 | 同一秒内连续改忽略项时指纹可能不变，首页体检缓存误命中旧结果 | src/core/health_ignore.py:141（仍取秒级 at 最大值（141））; src/core/health_ignore.py:142（仅叠加桶内条数，同秒 A↔B 替换且条数不变则指纹相同（142）） | revision 改用内容哈希或单调递增计数 | 旧账 L2339 | 代码核实待运行复验 |
 | OLD-51 | P1 | 四十七、批量代码级差异审查 | 常驻后微软令牌过期不在启动前续期，联机可能鉴权失败 | src/core/auth.py:321（auth.py 无 expires_at 字段，只有手动/静默函数不存过期时刻）; tests/test_round263_auth_batch2.py:177（round-263 测试显式断言 launch.py 不调用启动前刷新（把暂缓固化为契约））；台账 §四十八因需真实账号样本列为“明确不做”，测试亦锁定当前未接状态；但对常驻挂机的玩家，正版会话令牌过期后启动仍可能联机鉴权失败，故按未修项如实列出而非当成产品承诺 | 记录 expires_at 并在启动前按需静默刷新令牌 | 旧账 L2388 | 代码核实待运行复验 |
-| F-001 | P1 | src/main_window.py:3985,3992,4078 | 侧栏 17 行 uniformItemSizes 强制 64px + ScrollBarAlwaysOff，默认 1100×720 下百宝箱/账户/设置首屏不可见且零滚动提示 | E2 visualItemRect 每行 64px、总高 1088px；vp_h=630 时设置 bottom=895；滚轮盲滚可用（vbar 0→3→6→8），滚到底设置可见可点，非滚轮失效 | 取消单成员假分组或分组头压到 28~32px 且关闭 uniformItemSizes；设置固定底部或顶栏入口；保留滚动但补视觉提示 | 本轮 Stage 2/3 新发现 | 已实测复现 |
-| F-002 | P1 | src/i18n.py:1487,4842; src/pages_browse.py:1279; src/store_detail.py:588 | 资源中心卡片与详情页字面量显示「下载 {downloads:,} · by {author}」 | E2 d1_store_nav.json 卡片原文「下载 {downloads:,}  · 」；format_count 已返回字符串，{downloads:,} 触发 ValueError 被 t() 静默吞掉，{author} 一并不替换；全站占位泄漏仅此一处 | 模板去掉格式说明或传原始 int；t() 加开发态断言/逐占位安全替换，禁止静默回退原文 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-003 | P2 | src/pages_browse.py:698-730,974-980 | 资源中心结果区内嵌小滚动框 + 外置分页条，20 张卡一屏仅完整露 4.5 张，第 5 张被分页条拦腰切半；左筛选列 239px、版本下拉初始空白 | E2 store_final_geom vp=[704,422] inner=[704,1870] vbar_max=1448；卡片 y=0,94,... h=84；E4 d1_store_wait_3_0.png | 统一外层滚动容器与分页语义（每页条数对齐一屏可见卡数）；版本下拉补「全部版本」占位；缩窄左筛选列 | 本轮 Stage 2/3 新发现 | 已实测复现 |
-| F-004 | P1 | src/main_window.py:4327,4344,4365 | 大厅→账户→关闭后侧栏紫底/currentRow/内容三者错位；_on_nav 的 lobby 弹窗分支不可达 | E2 stack=5 大厅但 nav.currentRow=3、紫底停在账户；_PAGE_KEYS 漏 lobby；E4 b1_t02_after_account_closed.png | _last_page_row 白名单补 lobby；currentRowChanged 与选择模型同步回滚；删除不可达死分支 | 本轮 Stage 2/3 新发现 | 已实测复现 |
-| F-005 | P2 | src/win_rounded.py:161,236-261 | 中文界面全站 confirm/info/warn 按钮硬编码英文 Yes/No/OK，且 confirm 的 Yes 用紫色 accent 主按钮 | E4 a5_delete_external_confirm.png；E2 C1 清缓存弹窗 buttons=["OK"]；_msgbox 默认 buttons 未走 t()；已修安全默认 No，勿改默认键 | 按钮文案走 t()；删除类确认主按钮不用紫色 accent（保持默认 No 防误删） | 本轮 Stage 2/3 新发现 | 已实测复现 |
-| F-006 | P2 | src/pages_instances.py:2447,3090; src/instances.py remove() | 外部实例删除确认谎报「.minecraft 目录也会被删除」「移入回收站」，与实际只删元数据矛盾 | E2 S5 + E4 a5_delete_external_confirm.png；执行体 if not inst.external 才搬目录，外部文件零触碰（行为正确，仅文案错） | 仅修文案分支：外部实例明示「仅从启动器移除记录，不动磁盘文件」，勿改执行体 | 本轮 Stage 2/3 新发现 | 已实测复现 |
-| F-009 | P2 | src/pages_browse.py:974-980,1777 | 分页器「回到首页」与侧栏首页同名歧义；点下一页主线程卡顿 284.6ms | E2 S7 页码切第 2 页成功但 hb_max_ms=284.6；文案「回到首页」实际回结果第 1 页 | 文案改「第一页」；把 20 卡重建与图标解码移出主线程并加 revision 守卫 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-010 | P2 | src/pages_browse.py:676,698 | 900×600 最小窗口下资源中心筛选列出横向滚动条压住「隐藏已安装」、页头标题与「下载到实例」贴死、卡标题省略 | E4 a8_min900x600_store.png；几何探针因 in_scroll 豁免未报，后补 h_scroll_in_sa 检查 | 窄窗下筛选列折叠/可滚动区域独立裁切；页头用 ElidedLabel 与最小间距约束 | 本轮 Stage 2/3 新发现 | 已实测复现 |
-| F-011 | P1 | src/main_window.py:4008,4116,4043 | 侧栏折叠/展开把高亮拨回首页但不切页面，且点首页无反应锁死；折叠状态整份 cfg 覆盖落盘 | E2 在 mods 页折叠后 stack=2 但 nav_row=0；再点首页 currentRow 未变不发信号；E4 b1b_t01* | 折叠重建后按 saved_key 同时恢复 row 与 stack（复用 retranslate_ui 补丁）；折叠只写单个配置键 | 本轮 Stage 2/3 新发现 | 已实测复现 |
-| F-012 | P1 | src/main_window.py:3992,1950 | 折叠图标态 900×600 下分隔行也占 48px，总高 767px 裁掉过半图标；最大化下设置底部仍被切 25px | E2 collapsed_900x600 vp_h=510、14 行 767px、vbar_visible=False；最大化 vp_h=870、设置 bottom=895 | 折叠态关闭 uniformItemSizes 让分隔行回到 8~12px；设置入口固定底部或顶栏 | 本轮 Stage 2/3 新发现 | 已实测复现 |
-| F-013 | P2 | src/main_window.py:2593-2622 | F5 非实例页只刷新隐藏的实例页；缺 Ctrl+, 设置快捷键 | E2 资源中心按 F5 → stack 不变、instances_page.refresh() 被调用 1 次；快捷键全表仅 Ctrl+N/Ctrl+D/F5 | F5 按当前页分发刷新；补 Ctrl+, 打开设置 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-015 | P2 | src/settings_dialog.py:3177-3205; src/win_rounded.py:354 | 设置「不保存/取消」不回写控件（幽灵草稿）；text_input 输入框按 Enter 触发取消丢弃输入 | E2 信号序 ['edit.returnPressed','edit.editingFinished','btn:取消']，返回 ok=False；设置取消后 tray_chk 仍勾选、is_dirty 恒 True | discard_changes 后 _sync_ui_to_cfg 回写控件；text_input 关 cancel autoDefault 并连接 returnPressed→确定 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-019 | P1 | src/settings_dialog.py:517-518; src/main_window.py:5300,6738 | 「定位到 Java 分区」三处入口全失效，停在「基础」分区；_sec_list 9 项 UserRole 全 None 且在 settings_page 不在 MainWindow | E2 _select_settings_section('java') → stack=6, sec_row=0「基础」；启动失败框「安装 Java」分支 hasattr(self,'_sec_list') 恒 False；E4 b1b2_t06_direct_select_java.png | 建分区 item 时 setData(Qt.UserRole, key)；主窗统一走 self.settings_page._sec_list；删掉第 1 行硬编码兜底 | 本轮 Stage 2/3 新发现 | 已实测复现 |
-| F-020 | P2 | src/win_rounded.py:346-371 | text_input 在输入框按 Enter 触发「取消」并丢弃输入（影响实例重命名两处、皮肤重命名一处） | E2 按钮 isDefault 实测取消=True、确定=False；信号 ['edit.returnPressed','edit.editingFinished','btn:取消']；返回 ok=False | cancel_btn.setAutoDefault(False)；ok_btn.setDefault(True) 并连接 edit.returnPressed | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-022 | P2 | src/settings_dialog.py:776-912,1071 | 设置分区归类错位（关窗藏托盘在外观、开场动画在启动）、开场动画说明单行截断 32px、两条托盘文案绕口、焦点环默认勾选却不绘制 | E2 T02 geometry_audit clipped_text text_adv=668 > width=636；焦点环 feedback.py:338-358 只置 _focused 从不绘制 | 行为设置归「启动/高级」、开场动画归「外观」；说明换行；明确区分点 X 与点最小化；焦点环实绘或移除开关 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-023 | P2 | src/settings_dialog.py:525-588 | 设置 9 分区首次懒构建主线程卡顿：启动 168ms、模块 118ms、外观 109ms | E2 16ms 心跳探针逐分区实测；基础/账号/高级 16~21ms，Java 扫描已在 Worker（好设计） | 空闲时预热重分区或骨架先上屏再填重控件 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-025 | P2 | src/settings_dialog.py:2658-2680 | 设置「清理缓存」先加 freed 后删除，删失败也计入释放 MB；且主线程同步遍历删文件 | E2 C1 锁文件实测：locked.bin(1MB) 持句柄未被删除，normal.bin/icon.png 真删，弹窗仍显示「已释放约 1.3 MB」；并入旧账 L1820 | 仅累加真实删除字节；遍历与删除移入 Worker 并回传进度 | 本轮 Stage 2/3 新发现 | 已实测复现 |
@@ -103,7 +93,7 @@
 
 ## 三、统计
 
-按级别（已移除 round-271/272/273 修复的 11 条现役项，F-031 并入 F-007）：P0 0 / P1 33 / P2 31 / P3 7
+按级别（已移除 round-271~275 修复的 21 条现役项，F-031 并入 F-007）：P0 0 / P1 28 / P2 26 / P3 7
 按状态： 代码核实待运行复验 50 / 已实测复现 32
 
 ## 四、第二阶段已修（round-271 / 272，勿重报）
@@ -129,3 +119,20 @@
 |---|---|
 | F-008 | 状态栏任务按钮、顶栏主题按钮、百宝箱文本、商店「版本库/任务」、实例「回收站」全部接入 retranslate_ui；round-273 26 PASS |
 | F-032 | 启动默认语言取 `QLocale.system().uiLanguages()`、手动覆盖即时落盘、Qt 翻译随语言动态装卸；`pick_files` 改原生 Windows 框跟随系统区域；round-273 26 PASS |
+
+## 六、批 3+5 已修（round-274 / 275，勿重报）
+
+| 编号 | 修法与验证 |
+|---|---|
+| F-001 | 取消单成员分组、关闭 uniformItemSizes、按需滚动条；设置底边 895→491px；round-274 17 PASS |
+| F-002 | store.meta 去 `{downloads:,}`；round-275 16 PASS |
+| F-004 | dialog-only 项不改写 _last_page_row；round-274 17 PASS |
+| F-005 | _msgbox 显示走 t()、confirm 去紫色 accent、默认安全键「否」；round-275 16 PASS |
+| F-006 | 外部实例删除确认如实分支，执行体零改动；round-275 16 PASS |
+| F-009 | 分页「回到首页」→「第一页」；round-275 16 PASS |
+| F-011 | 折叠重建恢复当前页高亮 + 单键增量写盘；round-274 17 PASS |
+| F-012 | 折叠分隔行 12px 而非 48px，设置首屏可见；round-274 17 PASS |
+| F-013 | F5 按当前页分发 + Ctrl+, 打开设置；round-274 17 PASS |
+| F-020 | text_input 回车=确定；round-275 16 PASS |
+
+仍未修（留现役表）：F-003（资源中心外层单滚动与分页语义）、F-010（900×600 窄窗筛选列）。

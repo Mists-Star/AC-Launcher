@@ -196,6 +196,10 @@ SUITES = [
      "test_round272_batch1.py", "script"),
     ("交互审查批4 语言跟随系统与文件框（round-273）",
      "test_round273_language.py", "script"),
+    ("交互审查批3 导航布局与快捷键（round-274）",
+     "test_round274_nav_layout.py", "script"),
+    ("交互审查批5 资源中心与弹窗细节（round-275）",
+     "test_round275_store_dialogs.py", "script"),
 ]
 SHOTS = "shots_all.py"
 
