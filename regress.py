@@ -200,6 +200,8 @@ SUITES = [
      "test_round274_nav_layout.py", "script"),
     ("交互审查批5 资源中心与弹窗细节（round-275）",
      "test_round275_store_dialogs.py", "script"),
+    ("交互审查批6 模组与世界长尾（round-276）",
+     "test_round276_batch6.py", "script"),
 ]
 SHOTS = "shots_all.py"
 

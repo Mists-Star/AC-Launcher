@@ -388,6 +388,48 @@ class _FontItemDelegate(QStyledItemDelegate):
         super().paint(painter, opt, index)
 
 
+def _do_clear_cache(data_dir: str) -> int:
+    """真实删除下载/图标缓存并返回成功删除的字节数（round-276 F-025）。
+
+    旧实现先 ``freed += size`` 再删，且 ``rmtree(ignore_errors=True)`` 吞掉
+    删除失败 → 锁住的 1MB 文件仍报「已释放约 1.3 MB」。这里只有删除真正
+    成功才累加字节，目录逐文件删空再 ``rmdir``，同样不吞失败。
+    """
+    freed = 0
+    for sub in ("cache/icons", "cache"):
+        p = os.path.join(data_dir, sub)
+        if not os.path.isdir(p):
+            continue
+        for name in os.listdir(p):
+            fp = os.path.join(p, name)
+            try:
+                if os.path.isfile(fp):
+                    sz = os.path.getsize(fp)
+                    os.remove(fp)
+                    freed += sz
+                elif os.path.isdir(fp):
+                    dir_freed = 0
+                    ok = True
+                    for r, _dn, ns in os.walk(fp, topdown=False):
+                        for f in ns:
+                            fpath = os.path.join(r, f)
+                            try:
+                                sz = os.path.getsize(fpath)
+                                os.remove(fpath)
+                                dir_freed += sz
+                            except OSError:
+                                ok = False
+                        try:
+                            os.rmdir(r)
+                        except OSError:
+                            ok = False
+                    if ok:
+                        freed += dir_freed
+            except OSError:
+                pass
+    return freed
+
+
 class SettingsPage(QWidget):
     """Embedded settings page (main window stack), replacing the old dialog."""
 
@@ -515,6 +557,8 @@ class SettingsPage(QWidget):
             ("account", "account"), ("advanced", "tools"), ("java", "java"),
         ):
             it = QListWidgetItem(icon(ico), t(f"settings.sec_{key}"))
+            # round-276 F-019：分区项带 key，供「安装 Java / 定位 Java 分区」直达
+            it.setData(Qt.UserRole, key)
             self._sec_list.addItem(it)
         bl.addWidget(self._sec_list)
 
@@ -762,6 +806,7 @@ class SettingsPage(QWidget):
         cgl = QVBoxLayout(cache_grp)
         cl_row = QHBoxLayout()
         cl_btn = QPushButton(t("settings.clear_cache"))
+        self.clear_cache_btn = cl_btn
         cl_btn.setMinimumHeight(30)
         cl_btn.clicked.connect(self._clear_cache)
         cl_row.addWidget(cl_btn)
@@ -2658,28 +2703,35 @@ class SettingsPage(QWidget):
         info(self, t("settings.cfg_import"), msg)
 
     def _clear_cache(self):
-        """清理下载/图标缓存（不删配置与实例数据）。round-42。"""
+        """清理下载/图标缓存（不删配置与实例数据）。round-42 / round-276 F-025。"""
         from .paths import get_data_dir
-        import shutil
-        freed = 0
-        for sub in ("cache/icons", "cache"):
-            p = os.path.join(get_data_dir(), sub)
-            if os.path.isdir(p):
-                for name in os.listdir(p):
-                    fp = os.path.join(p, name)
-                    try:
-                        if os.path.isfile(fp):
-                            freed += os.path.getsize(fp)
-                            os.remove(fp)
-                        elif os.path.isdir(fp):
-                            freed += sum(
-                                os.path.getsize(os.path.join(r, f))
-                                for r, _, ns in os.walk(fp) for f in ns)
-                            shutil.rmtree(fp, ignore_errors=True)
-                    except OSError:
-                        pass
-        info(self, t("settings.clear_cache"),
-             t("settings.clear_cache_done", mb=freed / 1024 / 1024))
+        from .worker import Worker
+        from .win_rounded import warn
+        if getattr(self, "_clearing_cache", False):
+            return
+        self._clearing_cache = True
+        btn = getattr(self, "clear_cache_btn", None)
+        if btn is not None:
+            btn.setEnabled(False)
+        w = Worker(_do_clear_cache, get_data_dir())
+
+        def _done(freed: int):
+            self._clearing_cache = False
+            if btn is not None:
+                btn.setEnabled(True)
+            info(self, t("settings.clear_cache"),
+                 t("settings.clear_cache_done", mb=freed / 1024 / 1024))
+
+        def _err(msg: str):
+            self._clearing_cache = False
+            if btn is not None:
+                btn.setEnabled(True)
+            warn(self, t("settings.clear_cache"), msg)
+
+        w.finished.connect(_done)
+        w.error.connect(_err)
+        self._cache_worker = w
+        w.start()
 
     def _export_theme_pack(self):
         from .theme import find_theme_pack, export_theme_pack

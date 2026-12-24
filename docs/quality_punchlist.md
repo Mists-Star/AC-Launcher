@@ -82,18 +82,15 @@
 | F-003 | P2 | src/pages_browse.py:698-730,974-980 | 资源中心结果区内嵌小滚动框 + 外置分页条，20 张卡一屏仅完整露 4.5 张，第 5 张被分页条拦腰切半；左筛选列 239px、版本下拉初始空白 | E2 store_final_geom vp=[704,422] inner=[704,1870] vbar_max=1448；卡片 y=0,94,... h=84；E4 d1_store_wait_3_0.png | 统一外层滚动容器与分页语义（每页条数对齐一屏可见卡数）；版本下拉补「全部版本」占位；缩窄左筛选列 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-010 | P2 | src/pages_browse.py:676,698 | 900×600 最小窗口下资源中心筛选列出横向滚动条压住「隐藏已安装」、页头标题与「下载到实例」贴死、卡标题省略 | E4 a8_min900x600_store.png；几何探针因 in_scroll 豁免未报，后补 h_scroll_in_sa 检查 | 窄窗下筛选列折叠/可滚动区域独立裁切；页头用 ElidedLabel 与最小间距约束 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-015 | P2 | src/settings_dialog.py:3177-3205; src/win_rounded.py:354 | 设置「不保存/取消」不回写控件（幽灵草稿）；text_input 输入框按 Enter 触发取消丢弃输入 | E2 信号序 ['edit.returnPressed','edit.editingFinished','btn:取消']，返回 ok=False；设置取消后 tray_chk 仍勾选、is_dirty 恒 True | discard_changes 后 _sync_ui_to_cfg 回写控件；text_input 关 cancel autoDefault 并连接 returnPressed→确定 | 本轮 Stage 2/3 新发现 | 已实测复现 |
-| F-019 | P1 | src/settings_dialog.py:517-518; src/main_window.py:5300,6738 | 「定位到 Java 分区」三处入口全失效，停在「基础」分区；_sec_list 9 项 UserRole 全 None 且在 settings_page 不在 MainWindow | E2 _select_settings_section('java') → stack=6, sec_row=0「基础」；启动失败框「安装 Java」分支 hasattr(self,'_sec_list') 恒 False；E4 b1b2_t06_direct_select_java.png | 建分区 item 时 setData(Qt.UserRole, key)；主窗统一走 self.settings_page._sec_list；删掉第 1 行硬编码兜底 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-022 | P2 | src/settings_dialog.py:776-912,1071 | 设置分区归类错位（关窗藏托盘在外观、开场动画在启动）、开场动画说明单行截断 32px、两条托盘文案绕口、焦点环默认勾选却不绘制 | E2 T02 geometry_audit clipped_text text_adv=668 > width=636；焦点环 feedback.py:338-358 只置 _focused 从不绘制 | 行为设置归「启动/高级」、开场动画归「外观」；说明换行；明确区分点 X 与点最小化；焦点环实绘或移除开关 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-023 | P2 | src/settings_dialog.py:525-588 | 设置 9 分区首次懒构建主线程卡顿：启动 168ms、模块 118ms、外观 109ms | E2 16ms 心跳探针逐分区实测；基础/账号/高级 16~21ms，Java 扫描已在 Worker（好设计） | 空闲时预热重分区或骨架先上屏再填重控件 | 本轮 Stage 2/3 新发现 | 已实测复现 |
-| F-025 | P2 | src/settings_dialog.py:2658-2680 | 设置「清理缓存」先加 freed 后删除，删失败也计入释放 MB；且主线程同步遍历删文件 | E2 C1 锁文件实测：locked.bin(1MB) 持句柄未被删除，normal.bin/icon.png 真删，弹窗仍显示「已释放约 1.3 MB」；并入旧账 L1820 | 仅累加真实删除字节；遍历与删除移入 Worker 并回传进度 | 本轮 Stage 2/3 新发现 | 已实测复现 |
-| F-026 | P2 | src/saves_dialog.py:done(); src/pages_instances.py:2497 | 世界管理 SavesDialog 每次关闭只隐藏不销毁，连开 3 次 allWidgets 累积 1→2→3；无「关闭」文字按钮 | E2 b2a A3_saves_dialog；Esc 关闭 rc=0、880×760 几何 0 问题、最近删除入口存在（正常部分勿改） | 设 WA_DeleteOnClose 或 exec 后 deleteLater；加「关闭」文字按钮 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-027 | P2 | src/mod_list.py:287-294 | 模组页点名字/描述区域直接勾上批量「删除所选」；缺前置模组零标记、筛选器无异常项 | E2 b2a_fix F2 + E4 b2afx_f2_after_middle_row_click.png；启停改磁盘 .jar↔.jar.disabled、右键复制文件名与紫色白勾复选框均正常（防误报） | 仅允许勾选框与明确复选框区域触发批量选择；行上显示 broken_dep 徽标并加「异常/依赖」筛选 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-028 | P2 | src/mod_check_dialog.py:375-378; src/core/instance_health.py:577-586 | 体检面板「缺前置模组」指引去资源中心装，动作按钮却只有「忽略此项」；一键修复安全项跳过 mode=='install' | E2 b2a A5 + E4 b2a_a5_health_panel_embedded.png；文案指向资源中心但无跳转按钮 | 为 missing_dep 绑定「去资源中心搜索」跳转或补装动作（保持 repair_all 不并模组域边界） | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-033 | P2 | venv/Lib/site-packages/minecraft_launcher_lib/java_utils.py:41; src/core/java.py:158 | 第三方 mll 8.0 的 java -showversion 以 text=True 无 errors='replace'，中文 Windows 输出 GBK 时子进程 reader 线程抛 UnicodeDecodeError | E2 C2/C3 沙盒 stderr 复现 2 次 _readerthread UnicodeDecodeError byte 0xd3；调用链 src/core/java.py:158 → mll java_utils.py:41；AC 自身 easytier/launch/install 已补 errors='replace' | 按红线不改第三方原版；在启动器侧为该子进程传 PYTHONIOENCODING=utf-8 或独立容错包装，并在升级 mll 时核查上游是否修复 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 
 ## 三、统计
 
-按级别（已移除 round-271~275 修复的 21 条现役项，F-031 并入 F-007）：P0 0 / P1 28 / P2 26 / P3 7
+按级别（已移除 round-271~276 修复的 24 条现役项，F-031 并入 F-007）：P0 0 / P1 27 / P2 24 / P3 7
 按状态： 代码核实待运行复验 50 / 已实测复现 32
 
 ## 四、第二阶段已修（round-271 / 272，勿重报）
@@ -136,3 +133,13 @@
 | F-020 | text_input 回车=确定；round-275 16 PASS |
 
 仍未修（留现役表）：F-003（资源中心外层单滚动与分页语义）、F-010（900×600 窄窗筛选列）。
+
+## 七、批 6 已修（round-276，勿重报）
+
+| 编号 | 修法与验证 |
+|---|---|
+| F-019 | 设置分区补 UserRole key；_select_settings_section 改查 settings_page._sec_list；round-276 9 PASS |
+| F-025 | _do_clear_cache 仅计真实删除字节 + Worker 异步 + 防重入；round-276 9 PASS |
+| F-026 | SavesDialog 设 WA_DeleteOnClose + 页头「关闭」按钮；round-276 9 PASS |
+
+刻意保留 / 留待下轮：F-027 的整行勾选为 PCL 式刻意设计（勿盲改），其缺依赖徽标与异常筛选仍待修；F-003 / F-010 / F-028 与 OLD-* 仍在唯一现役表。

@@ -5376,11 +5376,13 @@ class MainWindow(QMainWindow):
     def _select_settings_section(self, key: str) -> None:
         """Open settings and focus a section by its ``UserRole`` data key.
 
-        round-153：首页「安装 Java」动作落到 Java 分区，而不是设置页顶部。
+        round-276 F-019：分区列表在 ``self.settings_page`` 上（不在主窗），
+        旧实现查 ``self._sec_list`` 恒 None，三处入口全部停在「基础」分区。
         """
         try:
             self._open_settings()
-            lst = getattr(self, "_sec_list", None)
+            sp = getattr(self, "settings_page", None)
+            lst = getattr(sp, "_sec_list", None)
             if lst is None:
                 return
             for i in range(lst.count()):

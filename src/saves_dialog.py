@@ -196,6 +196,11 @@ class SavesDialog(QDialog):
         folder_btn.clicked.connect(
             lambda: open_local_path(self, self._game_dir, create=True))
         head.addWidget(folder_btn)
+        # round-276 F-026：补文字关闭按钮（此前只有标题栏 ×），且关闭即销毁
+        close_btn = QPushButton(t("common.close"))
+        close_btn.setMinimumHeight(30)
+        close_btn.clicked.connect(self.reject)
+        head.addWidget(close_btn)
         bl.addLayout(head)
 
         # round-268：实例运行中禁用还原/删除。与实例删除的 _guard_running 同源，
@@ -221,6 +226,9 @@ class SavesDialog(QDialog):
         bl.addWidget(self.status)
 
         root.addWidget(body, stretch=1)
+        # round-276 F-026：关闭即销毁，避免连开 3 次 allWidgets 累积 1→2→3。
+        # done() 已置 _closing 守卫迟到 worker 回调，deleteLater 安全。
+        self.setAttribute(Qt.WA_DeleteOnClose, True)
         self._frameless = FramelessHelper(self)
         self._frameless.set_titlebar(self.titlebar)
         from .win_rounded import enable_win11_round_corners

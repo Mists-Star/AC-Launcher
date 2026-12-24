@@ -373,7 +373,11 @@ def main():
                   ok_closed and len(toasts) == before_toasts)
     finally:
         sd.sv.backup_world = orig_bk2
-    dlg_late.deleteLater()
+    # round-276：SavesDialog 设 WA_DeleteOnClose 后 close/accept 即销毁 C++ 对象，
+    # 清理前需判 isValid，避免对已销毁包装再调 deleteLater。
+    from shiboken6 import isValid
+    if isValid(dlg_late):
+        dlg_late.deleteLater()
 
     # ── P1-4 GBK 解码（坏写法自检对照 → 各修复点实测）──
     from src.core import easytier, mirror

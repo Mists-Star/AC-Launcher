@@ -8,6 +8,16 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-276（2026-12-24）— 交互×竞品审查第二阶段批 6：模组与世界长尾
+
+按 `docs/ui_interaction_competitor_audit_2026-12-23.md` §十一批 6 落地 F-019 / F-025 / F-026：
+
+- **F-019 定位 Java 分区**（`src/settings_dialog.py`、`src/main_window.py`）：9 个设置分区项补 `setData(Qt.UserRole, key)`；`MainWindow._select_settings_section` 改查 `self.settings_page._sec_list`（此前查主窗不存在的 `_sec_list`，三处入口全停在「基础」分区）。
+- **F-025 清缓存真实字节与异步**（`src/settings_dialog.py`）：抽出 `_do_clear_cache(data_dir)`，仅删除成功才累加字节、目录逐文件删空再 `rmdir`；`_clear_cache` 改为 `Worker` 后台执行并禁用按钮防重入，不再主线程同步遍历或虚报 MB。
+- **F-026 SavesDialog 销毁**（`src/saves_dialog.py`）：设 `WA_DeleteOnClose`（配合 `done()` 的 `_closing` 守卫），页头补「关闭」文字按钮，消除连开累积。
+- **留现役**：F-027（模组整行勾选为刻意 PCL 式设计，需产品裁定）、F-028（体检缺前置跳转需串联资源中心搜索链路）、F-003 / F-010（资源中心外层滚动与 900×600 窄窗布局）。
+- 验证：`tests/test_round276_batch6.py` 9 PASS（含模拟删文件失败的字节判据、真实 SettingsPage UserRole 与 SavesDialog 构造）。
+
 ## round-274 / 275（2026-12-24）— 交互×竞品审查第二阶段批 3 + 批 5
 
 ### round-274 批 3：导航布局与快捷键（F-001/004/011/012/013）
