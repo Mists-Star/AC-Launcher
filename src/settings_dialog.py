@@ -544,11 +544,13 @@ class SettingsPage(QWidget):
         footer.setProperty("cls", "page-footer")
         fl = QHBoxLayout(footer)
         fl.setContentsMargins(20, 0, 20, 0)
-        save = QPushButton(t("settings.save"))
+        # round-271 F-018：底部与三选一弹窗的「取消」语义相反（丢弃退出 vs
+        # 留在编辑），改文案消歧；底部保存按 ia 注解回首页。
+        save = QPushButton(t("settings.footer_save"))
         save.setProperty("cls", "accent")
         save.setMinimumHeight(38)
-        save.clicked.connect(self._save)
-        cancel = QPushButton(t("settings.cancel"))
+        save.clicked.connect(self._save_and_close)
+        cancel = QPushButton(t("settings.footer_discard"))
         cancel.setMinimumHeight(38)
         cancel.clicked.connect(self.close_requested)
         fl.addStretch(1)
@@ -2813,13 +2815,17 @@ class SettingsPage(QWidget):
         rb = self.sender()
         if rb and hasattr(rb, "lang_code"):
             set_language(rb.lang_code)
-            # round-260 批次3 #13：切语言**只改内存 + 重绘文本**，绝不
-            # save_config(self.cfg) —— 旧实现在这里把「上次保存的旧快照」
-            # 落盘（草稿只在 widget 里、不在 cfg），随后 _rebuild / 主窗
-            # retranslate 的 _build_ui 又 load_config 覆盖 → 未保存改动
-            # 连丢两次。现在草稿先由 _rebuild 的 _sync_ui_to_cfg 收回内存，
-            # 全程不碰磁盘；语言本身等玩家点「保存」才随 cfg 一起落盘。
+            # round-271 F-007：语言是即时生效的明确动作，切换时只把 language
+            # 键增量落盘（不写草稿其他键，避免旧快照覆盖未保存改动）。这样
+            # is_dirty() 与磁盘一致、重启不回旧语言、放弃草稿也不会出现
+            # 「中文配置 + 英文界面」分裂。
             self.cfg["language"] = rb.lang_code
+            try:
+                _disk = load_config()
+                _disk["language"] = rb.lang_code
+                save_config(_disk)
+            except Exception:  # noqa: BLE001 - 落盘失败不阻断即时重译
+                pass
             self._lang_switching = True
             try:
                 self._rebuild()
@@ -3145,32 +3151,22 @@ class SettingsPage(QWidget):
 
     def ask_save_dialog(self) -> str:
         """Prompt what to do about unsaved changes. Returns one of:
-        ``"save"`` / ``"discard"`` / ``"cancel"``."""
-        from PySide6.QtWidgets import QMessageBox
-        msg = QMessageBox(self)
-        try:
-            from .win_rounded import apply_titlebar_theme
-            apply_titlebar_theme(msg)
-        except Exception:
-            pass
-        msg.setIcon(QMessageBox.Warning)
-        msg.setWindowTitle(t("settings.title"))
-        msg.setText(t("settings.unsaved_title", default="有未保存的更改"))
-        msg.setInformativeText(
-            t("settings.unsaved_msg", default="是否保存这些更改？"))
-        save = msg.addButton(
-            t("settings.save", default="保存"), QMessageBox.AcceptRole)
-        discard = msg.addButton(
-            t("common.discard", default="不保存"), QMessageBox.DestructiveRole)
-        cancel = msg.addButton(
-            t("common.cancel", default="取消"), QMessageBox.RejectRole)
-        msg.setDefaultButton(save)
-        msg.setEscapeButton(cancel)
-        msg.exec()
-        clicked = msg.clickedButton()
-        if clicked is save:
+        ``"save"`` / ``"discard"`` / ``"cancel"``.
+
+        round-271 F-016：改用主题确认框并把第一个（键盘默认）按钮给「取消」，
+        避免回车/Enter 误保存；Esc 关闭同样返回 cancel（留在编辑）。
+        """
+        from .win_rounded import ask
+        cancel = t("common.cancel")
+        discard = t("common.discard")
+        save = t("settings.save")
+        ans = ask(self, t("settings.title"),
+                  t("settings.unsaved_title"),
+                  buttons=(cancel, discard, save),
+                  detail=t("settings.unsaved_msg"))
+        if ans == save:
             return "save"
-        if clicked is discard:
+        if ans == discard:
             return "discard"
         return "cancel"
 
@@ -3203,9 +3199,18 @@ class SettingsPage(QWidget):
                                               version_id=win._current_version_id())
         except Exception:
             pass
+        # round-271 F-017：把控件也回写为磁盘值。此前只还原主题/置顶/壁纸等
+        # live 效果，控件仍留着已放弃的勾选 → is_dirty() 恒 True，重进设置
+        # 反复弹未保存框。self.cfg 刚被设为 disk，preserve_cfg=True 让 reload
+        # 直接用它重建控件而不重复读盘。
+        self.reload(preserve_cfg=True)
 
     # ── save ──
-    # ia[settings]: 点「保存」 | 底部操作条 | 写配置并即时应用主题/音效/壁纸，然后回到首页
+    # ia[settings]: 点「保存并关闭」 | 底部操作条 | 写配置并即时应用主题/音效/壁纸，然后回到首页
+    def _save_and_close(self):
+        self._save()
+        self.close_requested.emit()
+
     def _save(self):
         self._sync_ui_to_cfg()
         # round-104 清理已移除的配置键（启动器内存 / 折叠状态），避免历史残留

@@ -8,6 +8,25 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-271 / 272（2026-12-24）— 交互×竞品审查第二阶段批 2 + 批 1
+
+按 `docs/ui_interaction_competitor_audit_2026-12-23.md` §十一推进，先修 P0 真崩溃与假绿，再修设置锁死与关窗覆盖。
+
+### round-271 批 2：假按钮与假绿（F-014/021/024/029）
+- **F-029 P0 真崩溃**：`src/pages_instances.py` 页内 `_health_check` 把 `self`（InstancesPage）当 `inst` 传给 `HealthPanel`，点「补装加载器」在 `LaunchProgressDialog` 读 `inst.name` 抛 `AttributeError`，进度框与 Worker 根本不启动；改为传 `inst`。
+- **补装进度框四信号接线**（`src/mod_check_dialog.py`）：`_run_install` 拆出 `_start_install_worker`，接 `cancel/pause/resume/retry` 四信号并按主窗协作式中断口径轮询 `isRunning()` 收敛终态；失败保留对话框走 `mark_failed(msg)` 显示重试按钮，不再直接关框弹裸 QMessageBox。
+- **首页补装与默认实例**（`src/main_window.py`）：`_on_attention_action` 仅「继续玩」切默认实例，修/查看不再偷改；`_apply_home_fix` 对 `mode=="install"` 描述符改为打开该实例 `HealthPanel` 并触发 `_run_install`，不再走只改字段、绝不联网的 `apply_fix`。
+- **诊断假绿**（`src/diagnostics.py`、`src/i18n.py`）：`_check_java` 有实例时按 `java_plan` 比实际 Java 与 MC 需求，不兼容报 WARN 并新增双语键 `diag.d.java.incompatible`；`_check_gamefiles` 复用体检 layer0 判据并按当前实例 version json 核对 jar 与 libraries。
+- 验证：`tests/test_round271_batch2.py` 24 PASS（真实 HealthPanel + 慢桩四信号 + 真 version json 缺库探针）。
+
+### round-272 批 1：断链与锁死（F-007/016/017/018/030/031）
+- **F-016 导航回滚**：`_switch_stack` 返回 bool，`_on_nav` 仅在切页成功时更新 `_last_page_row`；被拒时 `_restore_nav_row` 回滚 currentRow（紫底）与 `_last_page_row`，消除「取消后高亮跳走、再点同项锁死」。`ask_save_dialog` 改走 `win_rounded.ask`，键盘默认首按钮为「取消」，Esc 同样留在编辑。
+- **F-017 放弃更改回写控件**：`discard_changes` 末尾 `reload(preserve_cfg=True)` 用刚还原的磁盘 cfg 重建控件，`is_dirty()` 归零，不再反复弹窗。
+- **F-018 底部按钮消歧**：新增 `settings.footer_discard` / `settings.footer_save`（「放弃更改」/「保存并关闭」），底部保存走 `_save_and_close` 发 `close_requested` 回首页，与 ia 注解一致。
+- **F-030 closeEvent 增量写**：读盘后只合并 `win_maximized` / `win_geometry` 两键写回，不再用旧内存 `self.cfg` 全量覆盖磁盘；活跃任务确认提前到托盘拦截之前；托盘设置文案改「关闭时隐藏到系统托盘（点 × 不退出）」。
+- **F-007/F-031 语言模型**：切语言时只把 `language` 键增量落盘（不写草稿其他键），重启不回旧语言、放弃草稿不分裂；`retranslate_ui` 属性名从 `settings_dialog` 改 `settings_page`。
+- 验证：`tests/test_round272_batch1.py` 21 PASS；全量 regress 101/31（对比批 2 失败项逐条一致、无新增）；`tools/gen_paths.py` 重生成 IA 路径表 41 条 0 错误；i18n 2237/2237 对齐；compileall 全过。
+
 ## round-270（2026-12-23）— 剥除成就页与关闭默认远程索引 / 文档侧开源脱敏（P1-5）
 
 按产品方案确认推进两件事：①不再新建 `AC-Launcher-Features` 远程仓库、关闭默认远程索引，

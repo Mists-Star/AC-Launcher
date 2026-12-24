@@ -284,13 +284,42 @@ class HealthPanel(PanelCloseMixin, QWidget):
         report(self, text, tone)
 
     # ── 网络补装（round-163）─────────────────────────────────────────────
+    # ── 补装进度框的暂停 / 继续 / 重试 / 取消（round-271 F-029）───────────
+    # 旧实现只连了 status/progress/step/speed + finished/error，进度框四个按钮
+    # 的信号全部悬空；失败还直接关框弹裸 QMessageBox，玩家无法重试。
+    # 这里按主窗 _dl_workers 的协作式中断口径复用同一个对话框。
     def _run_install(self) -> None:
         """体检里点「补装」→ 复用启动进度对话框 + 安装 Worker。"""
         if getattr(self, "_installing", False):
             return
+        from PySide6.QtCore import QTimer
+        from .launch_dialog import LaunchProgressDialog
+
+        dlg = getattr(self, "_install_dlg", None)
+        if dlg is not None:
+            try:
+                dlg.isVisible()  # 已销毁的 C++ 对象会抛 RuntimeError
+            except RuntimeError:
+                dlg = None
+        if dlg is None:
+            dlg = LaunchProgressDialog(self.inst, self, mode="download")
+            # 四信号只在建框时连一次；暂停/恢复/重试复用同一对象不会重复触发。
+            dlg.cancel_requested.connect(self._cancel_install)
+            dlg.pause_requested.connect(self._pause_install)
+            dlg.resume_requested.connect(self._resume_install)
+            dlg.retry_requested.connect(self._retry_install)
+            self._install_dlg = dlg
         self._installing = True
+        self._install_cancel_mode = ""
+        self._install_stopping = None
         self.close_btn.setEnabled(False)
         self._note(t("health.installing"))
+        if not dlg.isVisible():
+            dlg.show()
+        self._start_install_worker(dlg)
+
+    def _start_install_worker(self, dlg) -> None:
+        """创建并接线一个 install_instance Worker（暂停/重试复用同一 dlg）。"""
         try:
             from .settings_dialog import load_config
             cfg = load_config()
@@ -298,8 +327,6 @@ class HealthPanel(PanelCloseMixin, QWidget):
             cfg = {}
         from .core.install import install_instance
         from .worker import ProgressWorker
-        from .launch_dialog import LaunchProgressDialog
-        dlg = LaunchProgressDialog(self.inst, self, mode="download")
         worker = ProgressWorker(
             install_instance, self.inst,
             java_auto=bool(cfg.get("java_auto", True)),
@@ -315,12 +342,12 @@ class HealthPanel(PanelCloseMixin, QWidget):
         worker.error.connect(self._on_install_error)
         # 线程对象必须持有引用，否则可能被回收导致信号丢失。
         self._install_worker = worker
-        self._install_dlg = dlg
-        dlg.show()
         worker.start()
 
     def _on_install_finished(self, _result=None) -> None:
         self._installing = False
+        self._install_worker = None
+        self._install_stopping = None
         self.close_btn.setEnabled(True)
         dlg = getattr(self, "_install_dlg", None)
         if dlg is not None:
@@ -337,17 +364,128 @@ class HealthPanel(PanelCloseMixin, QWidget):
         self._rescan()
 
     def _on_install_error(self, msg: str) -> None:
+        # 保留对话框 + mark_failed → 玩家能点「重试下载」，不再弹裸 QMessageBox。
         self._installing = False
+        self._install_worker = None
         self.close_btn.setEnabled(True)
         dlg = getattr(self, "_install_dlg", None)
         if dlg is not None:
             try:
-                dlg.close()
-            except Exception:  # noqa: BLE001
+                # 失败原因已由 mark_failed 以醒目红字显示在保留的进度框里，
+                # 不再额外弹 toast / QMessageBox（避免窗口套窗口与离屏模态）。
+                dlg.mark_failed(msg or "—")
+            except RuntimeError:  # C++ 对象已删除
                 pass
-        self._note(t("health.install_failed"))
-        from PySide6.QtWidgets import QMessageBox
-        QMessageBox.critical(self, t("health.dialog_title"), msg or "?")
+
+    def _pause_install(self) -> None:
+        w = getattr(self, "_install_worker", None)
+        dlg = getattr(self, "_install_dlg", None)
+        if dlg is None or w is None:
+            return
+        try:
+            running = bool(w.isRunning())
+        except RuntimeError:
+            running = False
+        if not running:
+            dlg.mark_paused(t("launch.dl_paused"))
+            return
+        from PySide6.QtCore import QTimer
+        self._install_cancel_mode = "pause"
+        self._install_stopping = w
+        self._install_worker = None
+        w.abort()
+        QTimer.singleShot(300, self._poll_install_stopping)
+
+    def _cancel_install(self) -> None:
+        from PySide6.QtCore import QTimer
+        dlg = getattr(self, "_install_dlg", None)
+        w = getattr(self, "_install_worker", None)
+        running = False
+        if w is not None:
+            try:
+                running = bool(w.isRunning())
+            except RuntimeError:
+                running = False
+        if w is None or not running:
+            # 暂停中的任务没有活跃 Worker，直接给终态并收框。
+            self._installing = False
+            self._install_cancel_mode = ""
+            self.close_btn.setEnabled(True)
+            if dlg is not None:
+                try:
+                    dlg.mark_cancelled(t("launch.dl_cancelled"))
+                    QTimer.singleShot(600, dlg.close)
+                except RuntimeError:
+                    pass
+            self._note(t("launch.cancelled"))
+            return
+        self._install_cancel_mode = "cancel"
+        self._install_stopping = w
+        self._install_worker = None
+        w.abort()
+        QTimer.singleShot(300, self._poll_install_stopping)
+
+    def _poll_install_stopping(self) -> None:
+        from PySide6.QtCore import QTimer
+        w = getattr(self, "_install_stopping", None)
+        if w is not None:
+            try:
+                still = bool(w.isRunning())
+            except RuntimeError:
+                still = False
+            if still:
+                QTimer.singleShot(300, self._poll_install_stopping)
+                return
+        self._install_stopping = None
+        mode = getattr(self, "_install_cancel_mode", "")
+        self._install_cancel_mode = ""
+        self._installing = False
+        self.close_btn.setEnabled(True)
+        dlg = getattr(self, "_install_dlg", None)
+        if dlg is None:
+            return
+        try:
+            if mode == "pause":
+                dlg.mark_paused(t("launch.dl_paused"))
+                self._note(t("launch.dl_paused"))
+            else:
+                dlg.mark_cancelled(t("launch.dl_cancelled"))
+                QTimer.singleShot(1200, dlg.close)
+                self._note(t("launch.cancelled"))
+        except RuntimeError:
+            pass
+
+    def _resume_install(self) -> None:
+        self._restart_install(after_failure=False)
+
+    def _retry_install(self) -> None:
+        self._restart_install(after_failure=True)
+
+    def _restart_install(self, *, after_failure: bool) -> None:
+        from PySide6.QtCore import QTimer
+        dlg = getattr(self, "_install_dlg", None)
+        if dlg is None or getattr(self, "_installing", False):
+            return
+        stopping = getattr(self, "_install_stopping", None)
+        if stopping is not None:
+            try:
+                still = bool(stopping.isRunning())
+            except RuntimeError:
+                still = False
+            if still:
+                # 线程尚未停下：按钮回到原态并提示稍候，防止重复建 Worker。
+                if after_failure:
+                    dlg.mark_failed(t("launch.retry_wait"))
+                else:
+                    dlg.mark_paused(t("launch.resume_wait"))
+                return
+        self._install_stopping = None
+        self._install_cancel_mode = ""
+        self._installing = True
+        self.close_btn.setEnabled(False)
+        self._note(t("health.installing"))
+        dlg.mark_resumed(t("launch.resuming"))
+        QTimer.singleShot(0, lambda: self._start_install_worker(dlg))
 
     def _fix_all(self) -> None:
         """一键修复安全项。

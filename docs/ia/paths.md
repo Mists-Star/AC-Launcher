@@ -10,7 +10,7 @@
 | 点「继续玩」 | 首页留意行 | 切到实例页并启动该实例 | `src/main_window.py` |
 | 点「登录」 | 首页留意行 | 打开账户页（登录 / 切换账户） | `src/main_window.py` |
 | 点「更换 Java」 | 首页留意行 | 打开设置页并定位 Java 分区 | `src/main_window.py` |
-| 点「修复」 | 首页留意行 | 切到实例页并应用该修复 | `src/main_window.py` |
+| 点「修复」 | 首页留意行 | 切到实例页并应用该修复（补装类走体检面板真下载） | `src/main_window.py` |
 | 点「启动」 | hero 主按钮 | 启动当前实例（缺 Java/账户时先拦截提示） | `src/main_window.py` |
 | 点「结束游戏」 | hero 主按钮（运行中） | 强杀游戏进程并恢复待机状态 | `src/main_window.py` |
 
@@ -74,7 +74,7 @@
 | --- | --- | --- | --- |
 | 点「从文件安装」 | 模块分区 | 选择 .zip 安装模块，成功/失败弹窗后刷新列表 | `src/modules_page.py` |
 | 点左侧分区 | 设置左栏 | 首次进入时构建该分区，之后只切换（未保存草稿保留） | `src/settings_dialog.py` |
-| 点「保存」 | 底部操作条 | 写配置并即时应用主题/音效/壁纸，然后回到首页 | `src/settings_dialog.py` |
+| 点「保存并关闭」 | 底部操作条 | 写配置并即时应用主题/音效/壁纸，然后回到首页 | `src/settings_dialog.py` |
 
 ## 工具箱（`toolbox`）
 

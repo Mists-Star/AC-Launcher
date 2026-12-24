@@ -1390,7 +1390,7 @@ class HomePage(QWidget):
     # ia[home]: 点「继续玩」 | 首页留意行 | 切到实例页并启动该实例
     # ia[home]: 点「登录」 | 首页留意行 | 打开账户页（登录 / 切换账户）
     # ia[home]: 点「更换 Java」 | 首页留意行 | 打开设置页并定位 Java 分区
-    # ia[home]: 点「修复」 | 首页留意行 | 切到实例页并应用该修复
+    # ia[home]: 点「修复」 | 首页留意行 | 切到实例页并应用该修复（补装类走体检面板真下载）
     def _on_attention_action(self, item):
         """首页一行 → 先切到实例页，再执行动作。"""
         action = getattr(item, "action", "")
@@ -1400,9 +1400,11 @@ class HomePage(QWidget):
                 win._open_account()
             return
         iid = getattr(item, "instance_id", "")
-        if iid:
-            self.set_current_instance(iid)
         if action == "continue":
+            # round-271 F-021：只有「继续玩」需要切默认实例；点其他实例的
+            # 修复/查看不得悄悄改写当前默认实例。
+            if iid:
+                self.set_current_instance(iid)
             self._open_instances()
             cur = self.get_current_instance()
             if cur is not None:
@@ -1429,9 +1431,27 @@ class HomePage(QWidget):
             inst = self.get_current_instance()
         if inst is None:
             return
+        fx = getattr(item, "fix", None)
+        # round-271 F-014/F-021：网络补装描述符不能走 apply_fix（它只改实例
+        # 字段、绝不联网），改为打开该实例的 HealthPanel 并触发真补装。
+        if isinstance(fx, dict) and fx.get("mode") == "install":
+            win = self.window()
+            ip = getattr(win, "instances_page", None)
+            if ip is None:
+                return
+            try:
+                ip._select(inst.id)
+                ip._health_check(inst)
+                from .mod_check_dialog import HealthPanel
+                panel = ip._body_stack.currentWidget()
+                if isinstance(panel, HealthPanel):
+                    panel._run_install()
+            except Exception:  # noqa: BLE001 - 体检面板不可用时不阻断首页
+                pass
+            return
         try:
             from .core import instance_health
-            changed = instance_health.apply_fix(inst, item.fix)
+            changed = instance_health.apply_fix(inst, fx)
             if changed and self.inst_mgr is not None:
                 self.inst_mgr.save(inst)
             from .win_rounded import toast
@@ -3933,14 +3953,27 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         """Persist the launcher window geometry so the next launch restores it."""
+        # round-271 F-030：旧实现用内存 self.cfg 全量 save_config，点 X 藏托盘时
+        # 会把磁盘上其他会话/外部新写入的字段冲成旧快照。改为读盘后只合并几何
+        # 两键再写回，绝不覆盖其他配置。
         try:
-            self.cfg["win_maximized"] = self.isMaximized()
+            from .settings_dialog import load_config as _load_cfg
+            disk = _load_cfg()
+            disk["win_maximized"] = self.isMaximized()
             if not self.isMaximized():
                 g = self.geometry()
-                self.cfg["win_geometry"] = list(g.getRect())
-            save_config(self.cfg)
+                disk["win_geometry"] = list(g.getRect())
+            save_config(disk)
         except Exception:  # noqa: BLE001 - geometry save must never block exit
             pass
+        # round-271 F-030：活跃任务确认必须早于托盘拦截——否则点 X 藏托盘会
+        # 绕开「还有下载/启动任务，确认退出？」的提示。
+        if (not getattr(self, "_tray_force_quit", False)
+                and not getattr(self, "_tray_auto_quit", False)
+                and self._has_active_tasks()):
+            if not self._confirm_quit_with_tasks():
+                event.ignore()
+                return
         # round-83 托盘：普通关闭（非托盘退出/非自动释放）且设置开启且系统可用
         # → 拦截为隐藏到托盘，游戏进程/下载任务保持运行。
         if (not getattr(self, "_tray_force_quit", False)
@@ -3951,14 +3984,6 @@ class MainWindow(QMainWindow):
             self.hide()
             self._tray_notify_hide()
             return
-        # round-168：真关闭时若还有下载/启动任务，先确认（托盘退出已确认过，
-        # _tray_force_quit 会跳过这里）。选「取消」→ 窗口保持打开。
-        if (not getattr(self, "_tray_force_quit", False)
-                and not getattr(self, "_tray_auto_quit", False)
-                and self._has_active_tasks()):
-            if not self._confirm_quit_with_tasks():
-                event.ignore()
-                return
         # 退出前主动 abort，避免 aboutToQuit 的 drain_workers 等满 4 秒。
         try:
             self._abort_all_tasks()
@@ -4324,15 +4349,18 @@ class MainWindow(QMainWindow):
         # Remember the row the user was on BEFORE clicking — used to restore
         # the nav highlight after a dialog (account / lobby) closes, so it
         # feels like a pop-up rather than a navigation.
-        _PAGE_KEYS = ("home", "instances", "mods", "store", "versions",
-                      "settings", "toolbox")
-        if key in _PAGE_KEYS or key.startswith("feature:"):
-            self._last_page_row = row
+        # round-271 F-016：只在 _switch_stack 真正成功后才更新 _last_page_row；
+        # 未保存设置点「取消」时把 currentRow 与 _last_page_row 一起回滚。
+        before_row = self.nav.currentRow() if hasattr(self, "nav") else -1
+        last_before = getattr(self, "_last_page_row", 0)
         if key.startswith("feature:"):
             fid = key.split(":", 1)[1]
             idx = self._feature_index.get(fid)
             if idx is not None:
-                self._switch_stack(idx)
+                if self._switch_stack(idx):
+                    self._last_page_row = row
+                else:
+                    self._restore_nav_row(before_row, last_before)
             return
         idx = {
             "home": 0, "instances": 1, "mods": 2, "store": 3,
@@ -4342,10 +4370,13 @@ class MainWindow(QMainWindow):
             "toolbox": 7,
         }.get(key)
         if idx is not None:
-            if key == "home":
-                self.home._refresh()
             # Settings no longer reload()s on every open — see _pcl2_apply_sub.
-            self._switch_stack(idx)
+            if self._switch_stack(idx):
+                self._last_page_row = row
+                if key == "home":
+                    self.home._refresh()
+            else:
+                self._restore_nav_row(before_row, last_before)
             return
         # ── Dialog-only nav items (account / lobby): visually stay on the
         # previous page (no nav row jump to home), open the dialog, then
@@ -4819,8 +4850,26 @@ class MainWindow(QMainWindow):
             else:
                 self.nav.setCurrentRow(self._nav_row(cur_key) if cur_key else 0)
 
-    def _switch_stack(self, idx: int):
-        """Switch the content stack.
+    def _restore_nav_row(self, row: int, last_row: int) -> None:
+        """round-271 F-016：切页被拒时把侧栏紫底与当前行回滚到来源页。
+
+        只改 QListWidget 的 currentRow（blockSignals 防重入 _on_nav），不动
+        QStackedWidget；否则点「取消」后紫底跳目标页、内容留设置页，再点同一
+        项因 currentRow 未变化不发信号 → 彻底锁死。
+        """
+        nav = getattr(self, "nav", None)
+        if nav is None or row < 0:
+            self._last_page_row = last_row
+            return
+        try:
+            nav.blockSignals(True)
+            nav.setCurrentRow(row)
+        finally:
+            nav.blockSignals(False)
+        self._last_page_row = last_row
+
+    def _switch_stack(self, idx: int) -> bool:
+        """Switch the content stack. Returns False when navigation was refused.
 
         Uses a one-shot fade-in (round-49 重启动画). The fade installs a fresh
         QGraphicsOpacityEffect and removes it on finish, so—unlike the old
@@ -4829,21 +4878,21 @@ class MainWindow(QMainWindow):
         effect or config is disabled it falls back to an instant switch.
         """
         if idx < 0:
-            return
+            return False
         # round-233：先构建目标页再做边界校验。懒构建页首次进入前可能
         # 还没插进栈，先校验会把合法索引误判成越界。
         self._ensure_page(idx)
         if not 0 <= idx < self.stack.count():
-            return
+            return False
         cur = self.stack.currentIndex()
         if idx == cur:
-            return
+            return True
         # Intercept leaving the settings page with unsaved edits: ask the user
         # whether to save / discard / cancel (cancel = stay on settings).
         sp = getattr(self, "settings_page", None)
         if sp is not None and cur == self.stack.indexOf(sp):
             if not self._maybe_save_settings():
-                return
+                return False
         # round-233：_ensure_page 已提前到边界检查之前（见上方）。
         # round-243：页面切换**淡入**改为核心行为。
         # 原实现挂在「可选模块 page_transition」上，而模块默认不装 → 绝大多数
@@ -4869,6 +4918,7 @@ class MainWindow(QMainWindow):
             self.stack.setCurrentIndex(idx)
         else:
             fade_page_transition(self.stack, idx)
+        return True
 
     # ── 外观切换的过渡（round-243）──────────────────────────────────
     def retheme(self, mode: str | None = None, accent: str | None = None,
@@ -5397,10 +5447,12 @@ class MainWindow(QMainWindow):
                     pass
         if hasattr(self, 'toolbox_widget') and hasattr(self.toolbox_widget, 'retranslate_ui'):
             self.toolbox_widget.retranslate_ui()
-        if hasattr(self, 'settings_dialog') and self.settings_dialog is not None \
-                and hasattr(self.settings_dialog, 'retranslate_ui'):
+        # round-271 F-031：属性名是 settings_page（不是 settings_dialog），
+        # 旧代码永远跳过重译，从其他入口切语言时设置页文本留在旧语言。
+        if hasattr(self, 'settings_page') and self.settings_page is not None \
+                and hasattr(self.settings_page, 'retranslate_ui'):
             try:
-                self.settings_dialog.retranslate_ui()
+                self.settings_page.retranslate_ui()
             except Exception:
                 pass
 

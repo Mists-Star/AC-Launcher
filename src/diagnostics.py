@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import dataclass
 
 from .paths import get_data_dir, get_resource_path, get_config_path
@@ -81,6 +82,38 @@ def _check_deps() -> CheckResult:
 
 def _check_java() -> CheckResult:
     from .core import java as java_mod
+    from .instances import manager as im
+
+    # round-271 F-024：旧口径取系统最大 major 就报正常，Java 26 配 MC 1.20.1
+    # 也假绿。有实例时按该实例实际会用的 Java 与 MC 版本需求判（与启动同一
+    # 份 java_plan 口径）；没有实例才退回系统级扫描。
+    inst = im().current()
+    if inst is not None:
+        try:
+            from .settings_dialog import load_config
+            cfg = load_config()
+        except Exception:  # noqa: BLE001 - 无配置按默认
+            cfg = None
+        plan = java_mod.java_plan(inst, cfg)
+        need = int(plan.get("need") or 0)
+        major = int(plan.get("major") or 0)
+        path = plan.get("path") or ""
+        if not path or not major:
+            return CheckResult(
+                "java", "diag.check.java", "diag.cat.system", STATUS_WARN,
+                t("diag.d.java.none"), repairable=False,
+            )
+        if need and not plan.get("compatible"):
+            return CheckResult(
+                "java", "diag.check.java", "diag.cat.system", STATUS_WARN,
+                t("diag.d.java.incompatible", need=need, major=major),
+                repairable=False,
+            )
+        return CheckResult(
+            "java", "diag.check.java", "diag.cat.system", STATUS_OK,
+            t("diag.d.java.ok", ver=major, major=major),
+            repairable=False,
+        )
 
     javas = java_mod.scan_javas()
     if not javas:
@@ -186,8 +219,49 @@ def _check_authlib() -> CheckResult:
     )
 
 
+def _missing_libraries(mc_dir: str, version_json: str) -> list[str]:
+    """按 version json 核对实际 jar 与 libraries 是否落盘（不联网）。"""
+    try:
+        with open(version_json, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return ["version.json"]
+    missing: list[str] = []
+    vid = str(data.get("jar") or data.get("id") or "").strip()
+    if vid and not os.path.isfile(os.path.join(mc_dir, "versions", vid, f"{vid}.jar")):
+        missing.append(f"{vid}.jar")
+    os_name = "windows" if os.name == "nt" else ("osx" if os.name == "posix" and sys.platform == "darwin" else "linux")
+    for lib in data.get("libraries") or []:
+        if not isinstance(lib, dict):
+            continue
+        rules = lib.get("rules") or []
+        # 与 mll 的 allow/disallow 口径一致：有 allow 且无匹配的 → 当前系统不需要。
+        if rules:
+            allowed = False
+            for r in rules:
+                if not isinstance(r, dict):
+                    continue
+                act = r.get("action")
+                req_os = (r.get("os") or {}).get("name")
+                if req_os and req_os != os_name:
+                    continue
+                if act == "disallow":
+                    allowed = False
+                    break
+                if act == "allow":
+                    allowed = True
+            if not allowed:
+                continue
+        art = ((lib.get("downloads") or {}).get("artifact") or {})
+        rel = art.get("path")
+        if rel and not os.path.isfile(os.path.join(mc_dir, "libraries", *rel.split("/"))):
+            missing.append(str(lib.get("name") or rel))
+    return missing
+
+
 def _check_gamefiles() -> CheckResult:
     from .core import install as install_mod
+    from .core import instance_health
     from .instances import manager as im
 
     inst = im().current()
@@ -196,7 +270,27 @@ def _check_gamefiles() -> CheckResult:
             "gamefiles", "diag.check.gamefiles", "diag.cat.game", STATUS_SKIP,
             t("diag.d.gamefiles.skip"), repairable=False,
         )
-    versions = install_mod.list_installed_versions(inst.mc_dir)
+    # round-271 F-024：只看「任意版本 jar 存在」会在缺加载器 / 缺库时假绿。
+    # 复用体检 layer0 的 install 判据 + 按当前实例 version json 核实际库文件。
+    try:
+        install_findings = instance_health._check_install(inst)
+    except Exception:  # noqa: BLE001 - 体检失败不阻断诊断
+        install_findings = []
+    if any(getattr(f, "severity", "") == instance_health.SEV_CRITICAL
+           for f in install_findings):
+        return CheckResult(
+            "gamefiles", "diag.check.gamefiles", "diag.cat.game", STATUS_WARN,
+            t("diag.d.gamefiles.warn"), repairable=True,
+        )
+    mc = getattr(inst, "mc_dir", "") or ""
+    vid = (getattr(inst, "version_id", "") or getattr(inst, "game_version", "") or "").strip()
+    vj = instance_health._version_json(mc, vid) if vid else ""
+    if vj and _missing_libraries(mc, vj):
+        return CheckResult(
+            "gamefiles", "diag.check.gamefiles", "diag.cat.game", STATUS_WARN,
+            t("diag.d.gamefiles.warn"), repairable=True,
+        )
+    versions = install_mod.list_installed_versions(mc)
     if not versions:
         return CheckResult(
             "gamefiles", "diag.check.gamefiles", "diag.cat.game", STATUS_WARN,
@@ -204,7 +298,7 @@ def _check_gamefiles() -> CheckResult:
         )
     bad = []
     for v in versions:
-        vdir = os.path.join(inst.mc_dir, "versions", v)
+        vdir = os.path.join(mc, "versions", v)
         if not os.path.isfile(os.path.join(vdir, f"{v}.jar")):
             bad.append(v)
     if bad:

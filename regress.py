@@ -190,6 +190,10 @@ SUITES = [
      "test_round269_p2_fixes.py", "script"),
     ("成就页剥除与远程索引关闭（round-270）",
      "test_round270_achievements_remote.py", "script"),
+    ("交互审查批2 补装崩溃与假绿（round-271）",
+     "test_round271_batch2.py", "script"),
+    ("交互审查批1 设置锁死与关窗增量写（round-272）",
+     "test_round272_batch1.py", "script"),
 ]
 SHOTS = "shots_all.py"
 

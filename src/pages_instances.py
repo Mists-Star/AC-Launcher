@@ -2399,7 +2399,10 @@ class InstancesPage(QWidget):
         except Exception as exc:  # noqa: BLE001
             warn(self, t("health.title"), str(exc))
             return
-        panel = HealthPanel(self, result, mgr=self.mgr)
+        # round-271 P0：HealthPanel 第一参数是实例对象，不是宿主页面。
+        # 此前传 self 导致页内点「补装加载器」时 LaunchProgressDialog 读
+        # inst.name 抛 AttributeError，进度框与下载 Worker 根本没建起来。
+        panel = HealthPanel(inst, result, mgr=self.mgr)
         panel.closed.connect(self._close_feature)
         panel.changed.connect(self.instance_updated.emit)
         self._push_feature(panel)
