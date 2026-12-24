@@ -1,6 +1,6 @@
 # round-140 — CurseForge 免 Key 关键词搜索（MCIM 镜像）spec
 
-> 决策来源（2026-10-28，用户拍板）：
+> 决策来源（2026-10-28，方案确认）：
 > 1. **调研先行**：委托 GitHub 调研 HMCL / PCL2(Meloong) / PCL2-CE / Prism
 >    的 CF 搜索实现 —— 结论见 `<本地工作区>\调研记忆_CurseForge免key搜索_2026-10-28.md`；
 > 2. **「搜索+下载全默认开」** —— MCIM 镜像搜索默认启用 + 无 Key 直链下载
@@ -38,7 +38,7 @@
   - 新增 `_CF_MIRROR = "https://mod.mcimirror.top/curseforge/v1"`；
   - `search_curseforge`：无 key 且通道开 → 同路径换域名、去 x-api-key，
     中文名库反查 / 分页 / 缓存语义与官方路径完全一致；通道关才 raise；
-  - `curseforge_keyless_enabled`：默认 **True**（round-140 拍板）；
+  - `curseforge_keyless_enabled`：默认 **True**（round-140 定稿）；
   - 新增 `download_cfwidget_slug(slug, dest, callback)`：
     slug → `curseforge_link_search`（cfwidget 最新文件）→ `download_cfwidget_file`；
   - 缓存键 `cf:{query}:{offset}:{limit}` 两路共用（命中形状相同）。
@@ -73,7 +73,7 @@
 
 ## 4. 决策记录
 
-- 偏离 round-108：keyless 默认由 False → **True**，用户原话拍板
+- 偏离 round-108：keyless 默认由 False → **True**，已按方案确认
   「搜索+下载全默认开」；关闭开关仍可回到「仅官方 key」保守模式。
 - 旧配置 `launcher_config.json` 中持久化的 `curseforge_keyless: false`
   （round-108 时代默认值写入）已同步改为 `true`。

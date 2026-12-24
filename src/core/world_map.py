@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 
 from ..paths import get_data_dir
 from . import nbt
@@ -97,6 +98,25 @@ def region_grid(world_dir: str, dim: str) -> list[tuple[int, int]]:
     return sorted(out)
 
 
+# 启动器还原流程的临时/旧目录标记（round-267 后缀、round-268 前缀目录名均覆盖）。
+_RESTORE_ARTIFACT_RE = re.compile(r"\.ac_restore_tmp$|\.ac_old_\d{8}-\d{6}")
+
+
+def is_restore_artifact(name: str) -> bool:
+    """名字是否是启动器还原流程制造的残骸（供清理逻辑精准匹配，不误伤玩家目录）。"""
+    return bool(_RESTORE_ARTIFACT_RE.search(name))
+
+
+def is_internal_entry(name: str) -> bool:
+    """``saves/`` 下不该当作世界列出的条目（隐藏目录或还原残骸）。
+
+    round-268：还原/换位中断时 ``*.ac_restore_tmp`` / ``*.ac_old_*`` 会带
+    level.dat 留在 saves/；它们若被当成世界列出，启动器与游戏都会显示一个
+    和真世界同名的「幻影世界」，玩家极易删错。
+    """
+    return name.startswith(".") or is_restore_artifact(name)
+
+
 def list_worlds(game_dir: str) -> list[str]:
     """实例 ``saves/`` 下的世界目录（含 level.dat 的才算）。"""
     root = os.path.join(game_dir, "saves")
@@ -106,6 +126,8 @@ def list_worlds(game_dir: str) -> list[str]:
         return []
     out = []
     for name in sorted(names, key=str.lower):
+        if is_internal_entry(name):
+            continue
         p = os.path.join(root, name)
         if os.path.isfile(os.path.join(p, "level.dat")):
             out.append(p)

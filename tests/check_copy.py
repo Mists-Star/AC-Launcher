@@ -125,4 +125,5 @@ def main() -> int:
     return 0
 
 if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
+    # round-269：原尾部 pytest.main 缺 import pytest 恒 exit 1，改回真实检查入口。
+    sys.exit(main())

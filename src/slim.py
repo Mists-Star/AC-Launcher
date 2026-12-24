@@ -14,7 +14,6 @@ from __future__ import annotations
 SLIM_OVERRIDES = {
     "effect_light_trail": False,
     "page_transition": False,
-    "achievement_toasts": False,
     "transparent_window": False,
     "frosted_theme": False,
     "wallpaper_mode": "none",

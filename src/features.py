@@ -1,7 +1,7 @@
 """round-167 功能扩展包 — 可物理删除的页面插件。
 
 与 `modules.py` 的「内容模块」（主题/JVM/音效/崩溃策略）不同，本模块管理
-**功能页面本身**：音乐、成就、控制台、主题等页面被移到 `<data>/features/<id>/`
+**功能页面本身**：音乐、控制台等页面被移到 `<data>/features/<id>/`
 下，删掉目录即彻底移除，启动器核心不受影响。
 
 目录结构::
@@ -62,10 +62,15 @@ CORE_PAGE_IDS = frozenset({
     "home", "instances", "mods", "store", "versions", "lobby", "settings",
     "toolbox", "account", "launch", "download", "online", "more",
 })
+# 已从产品下线的扩展 id：即使玩家旧 data/features 或构建目录里残留同名目录，
+# 扫描/恢复/手动安装也一律拒绝；磁盘上的旧目录文件保持原样不删除。
+RETIRED_PACK_IDS = frozenset({"achievements"})
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 
-# 默认远程索引地址（可被配置覆盖）
-DEFAULT_FEATURE_INDEX_URL = "https://github.com/Mists-Star/AC-Launcher-Features/releases/latest/download/features-index.json"
+# 默认远程索引地址。默认留空：未配置远程索引时只展示本地/内置扩展，
+# 不发起远程索引网络请求，也不弹「获取扩展索引失败」。需要自建远程索引时
+# 在调用 fetch_feature_index(url=...) 显式传入 https 地址。
+DEFAULT_FEATURE_INDEX_URL = ""
 
 
 class FeatureError(Exception):
@@ -200,6 +205,8 @@ def validate_manifest(m: dict, folder_name: str = "") -> str:
         raise FeatureError("扩展 id 非法")
     if mid in CORE_PAGE_IDS:
         raise FeatureError(f"扩展 id 与核心页面冲突：{mid}")
+    if mid in RETIRED_PACK_IDS:
+        raise FeatureError(f"扩展 id 已下线，不再提供：{mid}")
     if folder_name and folder_name != mid:
         raise FeatureError(
             f"扩展目录名（{folder_name}）与 manifest.id（{mid}）不一致")
@@ -546,6 +553,8 @@ def install_from_script(path: str, root: str | None = None) -> FeaturePack:
         raise FeatureError(f"脚本文件名无法作为扩展 id：{raw_id!r}")
     if mid in CORE_PAGE_IDS:
         raise FeatureError(f"脚本文件名与核心页面冲突：{mid}")
+    if mid in RETIRED_PACK_IDS:
+        raise FeatureError(f"脚本文件名对应已下线扩展：{mid}")
     dest = os.path.join(_root(root), mid)
     if os.path.exists(dest):
         raise FeatureError(f"已安装同 id 扩展：{mid}（请先删除或改文件名）")
@@ -681,8 +690,12 @@ def fetch_feature_index(url: str | None = None, timeout: int = 15) -> list[Remot
     }
 
     返回解析后的 RemoteFeatureInfo 列表；网络/解析失败抛 FeatureError。
+    未配置索引地址（默认 DEFAULT_FEATURE_INDEX_URL 为空）时直接返回 []，
+    不发起任何网络请求；远程索引中的已下线 id（RETIRED_PACK_IDS）会被过滤。
     """
-    index_url = url or DEFAULT_FEATURE_INDEX_URL
+    index_url = str(url or DEFAULT_FEATURE_INDEX_URL or "").strip()
+    if not index_url:
+        return []
     try:
         with urllib.request.urlopen(index_url, timeout=timeout) as resp:
             data = resp.read()
@@ -699,6 +712,8 @@ def fetch_feature_index(url: str | None = None, timeout: int = 15) -> list[Remot
     out: list[RemoteFeatureInfo] = []
     for item in idx.get("features", []):
         if not isinstance(item, dict):
+            continue
+        if str(item.get("id", "")) in RETIRED_PACK_IDS:
             continue
         try:
             out.append(RemoteFeatureInfo(

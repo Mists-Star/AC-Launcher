@@ -1,7 +1,7 @@
 """「模块」设置分区 — 功能扩展包 + 内容模块市场 + 从文件安装。
 
 四个分组（自上而下）：
-  1. 功能扩展     可物理删除的页面扩展（音乐/成就/控制台…）安装 / 删除 / 从链接装
+  1. 功能扩展     可物理删除的页面扩展（音乐/控制台…）安装 / 删除 / 从链接装
   2. 内容模块     已安装模块的开关 / 应用 / 导出 / 卸载
   3. 模块市场     内置精选（主题 / JVM 预设 / 音效包 / 崩溃策略）
   4. 从文件安装   .zip 模块包 / 旧版主题包 .json 自动转模块
@@ -97,12 +97,13 @@ class ModulesPage(QWidget):
         fb_url = QPushButton(t("features.install_url"))
         fb_url.setMinimumHeight(32)
         fb_url.clicked.connect(self._install_feature_url)
-        fb_remote = QPushButton(t("features.install_remote"))
-        fb_remote.setMinimumHeight(32)
-        fb_remote.clicked.connect(self._install_feature_remote)
         frow.addWidget(fb_file)
         frow.addWidget(fb_url)
-        frow.addWidget(fb_remote)
+        if F.DEFAULT_FEATURE_INDEX_URL:
+            fb_remote = QPushButton(t("features.install_remote"))
+            fb_remote.setMinimumHeight(32)
+            fb_remote.clicked.connect(self._install_feature_remote)
+            frow.addWidget(fb_remote)
         frow.addStretch(1)
         fg.addLayout(frow)
         lay.addWidget(self._feat_grp)
@@ -189,8 +190,9 @@ class ModulesPage(QWidget):
         for item in avail:
             self._feat_lay.addWidget(self._feature_avail_row(item))
 
-        # 远程可安装列表（异步加载，避免卡 UI）
-        self._load_remote_features()
+        # 远程可安装列表（异步加载，避免卡 UI）；未配置远程索引时不发请求。
+        if F.DEFAULT_FEATURE_INDEX_URL:
+            self._load_remote_features()
 
     def _feature_row(self, pack, is_builtin: bool = False) -> QFrame:
         row = QFrame()
@@ -328,7 +330,9 @@ class ModulesPage(QWidget):
         self._url_worker.start()
 
     def _install_feature_remote(self):
-        """从远程索引加载可用扩展列表并让用户选择安装。"""
+        """从远程索引加载可用扩展列表并让用户选择安装（未配置索引时无操作）。"""
+        if not F.DEFAULT_FEATURE_INDEX_URL:
+            return
         from PySide6.QtWidgets import QDialog, QVBoxLayout, QListWidget, QListWidgetItem, QDialogButtonBox, QLabel
         # round-257：远程索引 urlopen(timeout=15) 同步跑会冻结 UI 15 秒；
         # 与 _load_remote_features 一样走 Worker。

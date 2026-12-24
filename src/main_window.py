@@ -111,8 +111,7 @@ STACK_INDEX = {
 }
 FEATURE_BASE_INDEX = 8
 # 设置页里的旧入口 key → 功能包 id（包被删除时点击回首页并提示）
-FEATURE_ALIASES = {"music": "music", "achievements": "achievements",
-                   "console": "console"}
+FEATURE_ALIASES = {"music": "music", "console": "console"}
 
 # ── top-bar navigation model (optional layout, chosen in settings) ──
 # 对齐真实顶栏（顶部导航）：
@@ -2331,10 +2330,6 @@ class MainWindow(QMainWindow):
         self._apply_transparent_window()
         _boot_trace("9 transparent ok")
 
-        # ── Achievement toast (direction B 彩蛋) ──
-        from .achievements import achievements as _ach
-        _ach.toast.connect(self._show_achievement_toast)
-
         # ── round-65 版本页预热 ──
         # 版本清单磁盘缓存会放宽到 24h 语义（net_api.fetch_versions），这里再
         # 在后台预热一遍：用户首次切到版本页时命中内存缓存秒开，不再干等网络。
@@ -2463,151 +2458,11 @@ class MainWindow(QMainWindow):
         except Exception:  # noqa: BLE001
             pass
 
-    def _show_achievement_toast(self, aid: str):
-        """round-46 升级：MC 风格成就解锁 toast——右下角滑入 + 金边 + 大图标 + 淡出。
-
-        从右→左 250ms 滑入 → 持续 4s → 250ms 淡出 → 删除。
-        自绘 QWidget 子类（金色边框 + 棕色背景 + 🏆大图标 + 标题 + 描述）。
-        防 GC：_active_toasts 列表兜底。
-
-        round-100：默认关（设置「成就解锁弹窗」开启才弹）——弹窗会打断操作，
-        成就本身仍记录，可在左侧「成就」页查看。
-        """
-        if not slim.eff(self.cfg, "achievement_toasts"):
-            return
-        try:
-            from .achievements import ACHIEVEMENTS
-            from .i18n import t as _t
-            title = _t(ACHIEVEMENTS[aid][0])
-            desc = _t(ACHIEVEMENTS[aid][1])
-        except Exception:
-            return
-
-        from PySide6.QtGui import QPainter, QLinearGradient, QFont
-        from PySide6.QtCore import QPropertyAnimation, QEasingCurve
-
-        W, H = 320, 110
-        # 自绘 toast widget —— 比 RoundedCard 更可控（金边/渐变/不裁剪 icon）
-        class _AchToast(QWidget):
-            def paintEvent(self, e):
-                p = QPainter(self)
-                p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-                r = self.rect()
-                # 棕色渐变背景（MC 风格：深棕 → 中棕）
-                grad = QLinearGradient(0, 0, 0, r.height())
-                grad.setColorAt(0.0, QColor(67, 51, 35))
-                grad.setColorAt(1.0, QColor(45, 33, 21))
-                p.setBrush(grad)
-                p.setPen(QColor(255, 215, 0))  # 金色边框
-                _pen = p.pen()
-                _pen.setWidth(3)
-                p.setPen(_pen)
-                from PySide6.QtGui import QPainterPath
-                path = QPainterPath()
-                path.addRoundedRect(1.5, 1.5, r.width() - 3, r.height() - 3, 10, 10)
-                p.drawPath(path)
-
-        toast = _AchToast()
-        toast.setFixedSize(W, H)
-        toast.setWindowFlags(
-            Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint
-        )
-        toast.setAttribute(Qt.WA_TranslucentBackground, True)
-        # 内容布局：左侧大图标 + 右侧标题/描述/已解锁
-        outer = QHBoxLayout(toast)
-        outer.setContentsMargins(14, 14, 14, 14)
-        outer.setSpacing(12)
-        # 左侧 🏆 大图标（用 label + emoji，emoji 系统字体渲染）
-        icon_lbl = QLabel("🏆")
-        f = QFont("Segoe UI Emoji", 32)
-        icon_lbl.setFont(f)
-        icon_lbl.setAlignment(Qt.AlignCenter)
-        icon_lbl.setFixedWidth(56)
-        outer.addWidget(icon_lbl, alignment=Qt.AlignVCenter)
-        # 右侧文字栈
-        right = QVBoxLayout()
-        right.setSpacing(2)
-        # round-250：这里曾硬编码中文「已解锁！」，切英文后仍是中文；
-        # 且 `"§l§6§o" if False else ...` 是死代码。走 i18n。
-        unlocked_lbl = QLabel(t("ach.unlocked"))
-        unlocked_lbl.setStyleSheet(
-            "color: #FFD700; font-size: 11px; font-weight: 700; letter-spacing: 1px;"
-        )
-        right.addWidget(unlocked_lbl)
-        title_lbl = QLabel(title)
-        title_lbl.setStyleSheet(
-            "color: #FFFFFF; font-size: 16px; font-weight: 700;"
-        )
-        title_lbl.setWordWrap(True)
-        right.addWidget(title_lbl)
-        desc_lbl = QLabel(desc)
-        desc_lbl.setStyleSheet(
-            "color: #D8C8A0; font-size: 11px;"
-        )
-        desc_lbl.setWordWrap(True)
-        right.addWidget(desc_lbl)
-        right.addStretch(1)
-        outer.addLayout(right, stretch=1)
-
-        # 起始位置：右外（屏幕外右侧 → 滑入到右下角）
-        win_pos = self.mapToGlobal(self.rect().topRight())
-        margin_right = 24
-        margin_bottom = 48
-        end_x = win_pos.x() - W - margin_right
-        end_y = win_pos.y() + self.height() - H - margin_bottom
-        start_x = win_pos.x() + 10
-        toast.move(start_x, end_y)
-        toast.show()
-        toast.raise_()
-
-        # 入场动画（280ms 从右滑入；round-152 减少动效时 duration=0 直接落位）
-        anim_in = QPropertyAnimation(toast, b"pos")
-        anim_in.setDuration(motion_ms(MOTION_SETTLE_MS))
-        anim_in.setStartValue(toast.pos())
-        anim_in.setEndValue(QPoint(end_x, end_y))
-        anim_in.setEasingCurve(QEasingCurve.Type.OutCubic)
-
-        def _after_in():
-            # 持续 4s 后淡出
-            QTimer.singleShot(3800, _fade_out)
-
-        def _fade_out():
-            try:
-                anim_out = QPropertyAnimation(toast, b"windowOpacity")
-                anim_out.setDuration(300)
-                anim_out.setStartValue(1.0)
-                anim_out.setEndValue(0.0)
-                anim_out.setEasingCurve(QEasingCurve.Type.InCubic)
-                anim_out.finished.connect(_dismiss)
-                anim_out.start()
-                # 动画对象必须 hold 防 GC
-                toast._anim_out = anim_out
-            except Exception:
-                _dismiss()
-
-        def _dismiss():
-            try:
-                if toast in self._active_toasts:
-                    self._active_toasts.remove(toast)
-                toast.deleteLater()
-            except Exception:
-                pass
-
-        anim_in.finished.connect(_after_in)
-        anim_in.start()
-
-        # 防 GC：闭包 + 列表双保险（之前 round-46 治 double-delete 的方案）
-        try:
-            self._active_toasts.append(toast)
-        except AttributeError:
-            self._active_toasts = [toast]
-        toast._anim_in = anim_in  # 保活动画对象
-
     def show_toast(self, title: str, msg: str = "", duration: int = 3200):
         """通用轻提示浮窗（round-75 弹窗收敛）。
 
         右下角滑入 → 停留 duration → 淡出。中性主题色（accent 竖条 + 玻璃底 +
-        随主题 text_main/text_sub），与成就 toast（MC 棕金风）并存互不干扰。
+        随主题 text_main/text_sub）。
         供置顶层的非关键操作结果使用，替代模态 info：导入完成 / 备份完成 /
         更新完成等，避免"被弹窗打断"。
         """
@@ -4894,7 +4749,7 @@ class MainWindow(QMainWindow):
                 for p in getattr(self, "_feature_packs", [])]
 
     def _resolve_page_key(self, key: str) -> str:
-        """旧别名（music/achievements/console）→ feature: key；包缺失回首页。"""
+        """旧别名（music/console）→ feature: key；包缺失回首页。"""
         if key.startswith("feature:"):
             if key.split(":", 1)[1] in self._feature_index:
                 return key
@@ -5194,13 +5049,13 @@ class MainWindow(QMainWindow):
 
     def _show_page(self, key: str):
         """Programmatically switch the content stack to the given nav key."""
-        # round-167：旧别名（music/achievements/console）先解析成 feature: key；
+        # round-167：旧别名（music/console）先解析成 feature: key；
         # 包被玩家删除时回首页并提示，而不是落在空白页。
         key = self._resolve_page_key(key)
         if self.nav_layout == "pcl2":
             self._pcl2_goto(key)
             return
-        # round-236：mods/versions 已恢复到侧栏「游戏」分组；music/achievements/console 仍为功能扩展包。
+        # round-236：mods/versions 已恢复到侧栏「游戏」分组；music/console 仍为功能扩展包。
         rows = {k: r for r, k in self._nav_row_map.items()}
         if key in rows:
             row = rows[key]

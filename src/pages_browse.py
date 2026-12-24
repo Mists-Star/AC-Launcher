@@ -311,14 +311,16 @@ class VersionsPage(QWidget):
         self._visible_limit = 60
         self._render_slice()
 
-    def _render_slice(self):
+    def _render_slice(self, animate: bool = True):
         """渲染当前筛选结果的前 ``_visible_limit`` 条（增量，见 round-245）。
 
         round-256：**渲染集合 = 筛选后的集合**。旧版按全集前 N 张建卡、
         筛选只做显隐，于是「远古」这类排在末尾的分组永远一张都渲染不到，
         却还提示用户点「加载更多」——数量和显示全错。
+        ``animate=False`` 用于切语言原地重建，避免整页卡片重播淡入闪烁。
         """
         members = self._filtered_members()
+        wrap = self._fade if animate else (lambda w: w)
         # 只摘「加载更多」按钮（它在 vbox 末尾，紧邻 stretch）。
         # 卡片/标题保留，不碰它们的父子关系。
         if getattr(self, "_more_btn", None) is not None:
@@ -350,10 +352,10 @@ class VersionsPage(QWidget):
             g, v = members[idx]
             if g not in headers:
                 hdr = ui_kit.group_label(t(f"versions.group.{g}"))
-                self._vbox.addWidget(self._fade(hdr))
+                self._vbox.addWidget(wrap(hdr))
                 self._headers.append((hdr, g))
                 headers.add(g)
-            card = self._fade(self._make_card(v, v["id"] in installed))
+            card = wrap(self._make_card(v, v["id"] in installed))
             self._vbox.addWidget(card)
             self._cards.append((card, g, v["id"].lower()))
 
@@ -416,16 +418,35 @@ class VersionsPage(QWidget):
         if bar.maximum() > 0 and value >= bar.maximum() - 40:
             self._load_more()
 
-    def _apply_filter(self):
+    def _apply_filter(self, preserve_view: bool = False):
         """切标签 / 输入搜索 → 按新筛选重建第一页（round-256）。
 
         旧实现只隐藏已渲染卡片：渲染顺序是分组顺序，远古/愚人节排末尾，
         选中后 0 可见却提示「还有 N 个」，且切页后残留脱离布局的控件。
         现在筛选变化直接重建一页 60 张（数量可控，不会像全量 900 张那样卡）。
+
+        round-269：``preserve_view=True``（切语言原地重译）保留已展开条数与
+        滚动位置、不重播淡入；注意必须在 ``_clear_cards()`` **之前**记滚动值，
+        否则清空布局导致内容塌缩时 Qt 会先把滚动条钳回 0。
         """
-        self._visible_limit = 60
+        if not preserve_view:
+            self._visible_limit = 60
+            self._clear_cards()
+            self._render_slice()
+            return
+        old_pos = self.scroll.verticalScrollBar().value()
+        limit = self._visible_limit
         self._clear_cards()
-        self._render_slice()
+        self._visible_limit = max(limit, 60)
+        self._render_slice(animate=False)
+
+        def _restore(pos=old_pos):
+            try:
+                self.scroll.verticalScrollBar().setValue(pos)
+            except RuntimeError:
+                pass
+
+        QTimer.singleShot(0, _restore)
 
     @staticmethod
     def _fade(w):
@@ -522,8 +543,9 @@ class VersionsPage(QWidget):
         # 旧版 retranslate 只换标题和 pill、不重渲染卡片 → 切英文后 tag 留中文。
         # 必须走 _apply_filter（清旧卡 + 按当前筛选重建，空态也会重建）——
         # 直接调 _render_slice 是增量的，已有卡片不会被刷新。不触发网络。
+        # round-269：preserve_view=True 避免切语言跳回顶部与重播淡入。
         if getattr(self, "_all_members", None):
-            self._apply_filter()
+            self._apply_filter(preserve_view=True)
 
 
 # ---------------------------------------------------------------- Store

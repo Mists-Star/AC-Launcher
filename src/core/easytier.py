@@ -37,6 +37,8 @@ DEFAULT_PEER = "tcp://public.easytier.cn:11010"
 # Primary URL + mirrors for regions where GitHub is blocked.
 EASYTIER_VERSION = "v2.6.4"
 EASYTIER_FILENAME = f"easytier-windows-x86_64-{EASYTIER_VERSION}.zip"
+# 下载源列表：第 1 个为 GitHub Releases 官方地址，其余为公共 GitHub 加速镜像
+# （URL 前缀代理，原仓库路径不变），用于直连 GitHub 超时/被重置时的容灾切换。
 EASYTIER_RELEASE_URLS = [
     f"https://github.com/EasyTier/EasyTier/releases/download/{EASYTIER_VERSION}/{EASYTIER_FILENAME}",
     f"https://ghfast.top/https://github.com/EasyTier/EasyTier/releases/download/{EASYTIER_VERSION}/{EASYTIER_FILENAME}",
@@ -291,8 +293,12 @@ def _probe_ip(network_name: str) -> str:
     # 1) easytier-cli node → {"ipv4": "10.126.126.x"}
     if os.path.isfile(cli):
         try:
+            # 中文 Windows 下 CLI 可能输出本地化编码（GBK），text=True 必须带
+            # errors='replace'，否则子进程 reader 线程 UnicodeDecodeError 被吞掉，
+            # 局域网 IP 探测静默恒空（同 core.shared_libs.py 的 mklink 处理）。
             out = subprocess.run(
-                [cli, "node"], capture_output=True, text=True, timeout=10
+                [cli, "node"], capture_output=True, text=True,
+                errors="replace", timeout=10
             ).stdout or ""
             import re
             m = re.search(r'10\.126\.\d+\.\d+', out)
@@ -304,7 +310,8 @@ def _probe_ip(network_name: str) -> str:
     if os.name == "nt":
         try:
             out = subprocess.run(
-                ["ipconfig"], capture_output=True, text=True, timeout=10
+                ["ipconfig"], capture_output=True, text=True,
+                errors="replace", timeout=10
             ).stdout or ""
             import re
             for m in re.finditer(r'10\.126\.\d+\.\d+', out):

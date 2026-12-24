@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import time
+import uuid
 import zipfile
 
 from . import nbt
@@ -268,15 +269,36 @@ def _safe_extract(zf: zipfile.ZipFile, dest: str) -> None:
     zf.extractall(root)
 
 
+def _restore_workspace(game_dir: str) -> str:
+    """还原用的临时/旧目录统一放在 ``backups/.restore/``，绝不落进 ``saves/``。
+
+    round-268：旧实现把 ``.ac_restore_tmp`` / ``.ac_old_*`` 建在世界目录同级
+    （即 saves/ 下），一旦断电或进程被杀，残留目录带 level.dat 会被启动器和
+    游戏都当成「幻影世界」列出来。移出 saves/ 后，同卷 os.replace 仍是原子的，
+    且即使崩溃也不会污染世界列表。
+    """
+    d = os.path.join(game_dir, "backups", ".restore")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
 def restore_backup(zip_path: str, world_dir: str, game_dir: str) -> str:
     """用备份覆盖世界目录，返回还原前自动备份的 zip 路径（可能为空串）。
 
-    顺序：校验 zip → 自动备份当前世界 → 解到同级临时目录 → 目录换位。
+    顺序：校验 zip → 自动备份当前世界 → 解到 backups/.restore/ → 目录换位。
     任何一步失败都保持原世界不动（临时目录清掉）。
     """
     if not os.path.isfile(zip_path):
         raise SaveError("backup not found: %s" % zip_path)
+    folder = _safe_component(os.path.basename(os.path.normpath(world_dir)))
     try:
+        work = _restore_workspace(game_dir)
+        # tmp 用唯一目录名：即使并发对同一世界发起两次还原，也不会互相 rmtree
+        # 对方的解压目录（旧实现固定 folder+".tmp" 存在互相清目录风险）。
+        tmp = os.path.join(work, "%s-%s.tmp" % (folder, uuid.uuid4().hex[:8]))
+        old = os.path.join(work, "%s.old-%s" % (folder, _stamp()))
+        if os.path.exists(tmp):
+            shutil.rmtree(tmp, ignore_errors=True)
         with zipfile.ZipFile(zip_path) as zf:
             bad = zf.testzip()
             if bad:
@@ -286,9 +308,6 @@ def restore_backup(zip_path: str, world_dir: str, game_dir: str) -> str:
             safety = ""
             if os.path.isdir(world_dir):
                 safety = backup_world(world_dir, game_dir)
-            tmp = world_dir + ".ac_restore_tmp"
-            if os.path.exists(tmp):
-                shutil.rmtree(tmp, ignore_errors=True)
             os.makedirs(tmp, exist_ok=True)
             try:
                 _safe_extract(zf, tmp)
@@ -297,7 +316,6 @@ def restore_backup(zip_path: str, world_dir: str, game_dir: str) -> str:
                 raise
     except (OSError, zipfile.BadZipFile) as exc:
         raise SaveError(str(exc)) from exc
-    old = world_dir + ".ac_old_%s" % _stamp()
     try:
         if os.path.isdir(world_dir):
             os.replace(world_dir, old)
@@ -314,6 +332,95 @@ def restore_backup(zip_path: str, world_dir: str, game_dir: str) -> str:
     if os.path.isdir(old):
         shutil.rmtree(old, ignore_errors=True)
     return safety
+
+
+_STALE_OLD_WS_RE = re.compile(r"^(?P<folder>.+)\.old-\d{8}-\d{6}$")
+
+
+def _move_old_dir_out(old_path: str, orig_base: str, game_dir: str) -> bool:
+    """处理还原遗留的旧世界目录 —— 绝不物理删除可能唯一的世界数据。
+
+    - 原位 ``saves/<orig_base>`` 不存在（说明还原换位中途崩溃，真世界被挪走了）：
+      直接搬回原位救回；
+    - 原位已存在（旧副本只是多余备份）：移入 ``backups/deleted/`` 软删，
+      玩家可在「最近删除」里查看或恢复，绝不 ``rmtree``。
+    """
+    saves = saves_dir(game_dir)
+    target = os.path.join(saves, _safe_component(orig_base))
+    try:
+        if not os.path.exists(target):
+            shutil.move(old_path, target)
+            return True
+        del_root = os.path.join(game_dir, DELETED_DIR)
+        os.makedirs(del_root, exist_ok=True)
+        dest = os.path.join(del_root, "%s-%s" % (_safe_component(orig_base), _stamp()))
+        n = 1
+        while os.path.exists(dest):
+            dest = os.path.join(del_root, "%s-%s-%d" % (_safe_component(orig_base), _stamp(), n))
+            n += 1
+        shutil.move(old_path, dest)
+        return True
+    except OSError:
+        return False
+
+
+def cleanup_stale_artifacts(game_dir: str, *, max_age_sec: int = 3600) -> int:
+    """清理还原残骸（只在打开存档页的后台线程调用），返回处理个数。
+
+    只碰启动器内部标记目录（``*.ac_restore_tmp``、``*.ac_old_YYYYMMDD-HHMMSS``
+    以及 ``backups/.restore/`` 下的 ``*.tmp`` / ``*.old-*``）：
+    - ``.tmp`` / ``.ac_restore_tmp`` 是未完成解压的临时副本 → 删除；
+    - ``.ac_old_*`` / ``.old-*`` 里可能是玩家唯一的世界数据 → 原位空缺则救回原位，
+      否则移入软删回收站，绝不物理删除；``backups/.restore/`` 下的旧目录需超过
+      ``max_age_sec`` 才处理（避开可能正在进行中的还原）。
+    """
+    removed = 0
+    if not game_dir:
+        return 0
+    sdir = saves_dir(game_dir)
+    try:
+        names = os.listdir(sdir)
+    except OSError:
+        names = []
+    for name in names:
+        p = os.path.join(sdir, name)
+        if not os.path.isdir(p) or name.startswith("."):
+            continue
+        if name.endswith(".ac_restore_tmp") and world_map.is_restore_artifact(name):
+            shutil.rmtree(p, ignore_errors=True)
+            removed += 1
+        elif world_map.is_restore_artifact(name) and ".ac_old_" in name:
+            orig = name.split(".ac_old_", 1)[0]
+            if orig and _move_old_dir_out(p, orig, game_dir):
+                removed += 1
+
+    work = os.path.join(game_dir, "backups", ".restore")
+    now = time.time()
+    try:
+        wnames = os.listdir(work)
+    except OSError:
+        wnames = []
+    for name in wnames:
+        if name.startswith("."):
+            continue
+        p = os.path.join(work, name)
+        if not os.path.isdir(p):
+            continue
+        m = _STALE_OLD_WS_RE.match(name)
+        if not name.endswith(".tmp") and m is None:
+            continue
+        try:
+            if now - os.path.getmtime(p) < max_age_sec:
+                continue
+        except OSError:
+            continue
+        if m is not None:
+            if _move_old_dir_out(p, m.group("folder"), game_dir):
+                removed += 1
+        else:
+            shutil.rmtree(p, ignore_errors=True)
+            removed += 1
+    return removed
 
 
 def delete_backup(zip_path: str) -> None:
@@ -345,7 +452,99 @@ def trash_world(world_dir: str, game_dir: str) -> str:
     return dest
 
 
+# ── 世界回收站 ──────────────────────────────────────────────────────────
+_DELETED_SUFFIX = re.compile(r"-\d{8}-\d{6}(?:-\d+)?$")
+
+
+def _original_name(folder: str) -> str:
+    return _DELETED_SUFFIX.sub("", folder) or folder
+
+
+def list_deleted(game_dir: str, *, with_size: bool = True) -> list[dict]:
+    """``backups/deleted/`` 下可恢复的世界（按移入时间倒序）。
+
+    键：``path`` ``name``（原目录名） ``mtime`` ``size``。
+    ``with_size=False`` 时不遍历目录算体积（``size`` 为 0）——菜单直接弹出的
+    路径用它，避免几十个已删世界在主线程逐个 ``os.walk`` 卡死界面。
+    """
+    root = os.path.join(game_dir, DELETED_DIR)
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return []
+    out = []
+    for name in names:
+        p = os.path.join(root, name)
+        if not os.path.isdir(p):
+            continue
+        if not (os.path.isfile(os.path.join(p, "level.dat"))
+                or os.path.isdir(os.path.join(p, "region"))):
+            continue
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        out.append({"path": p, "name": _display_name(p, name),
+                    "mtime": int(st.st_mtime),
+                    "size": dir_size(p) if with_size else 0})
+    out.sort(key=lambda b: b["mtime"], reverse=True)
+    return out
+
+
+def _display_name(world_dir: str, fallback_folder: str) -> str:
+    """回收站展示名：优先 level.dat 里的 LevelName（玩家在游戏里认的名字），
+    只读几 KB 的 level.dat 不遍历体积；读不到退回目录名。"""
+    lvl = _level_data(world_dir).get("LevelName")
+    if isinstance(lvl, str) and lvl.strip():
+        return lvl.strip()
+    return _original_name(fallback_folder)
+
+
+def restore_deleted(dir_path: str, game_dir: str) -> str:
+    """把软删的世界搬回 ``saves/``，返回新路径；同名冲突时加后缀不覆盖。
+
+    注意：``normcase`` 只用于前缀包含关系比较，绝不用于实际路径（Windows 下
+    ``normcase`` 会把目录名全部转小写，把 ``RealWorld`` 恢复成 ``realworld``）。
+    """
+    root_raw = os.path.abspath(os.path.join(game_dir, DELETED_DIR))
+    src_raw = os.path.abspath(dir_path)
+    root = os.path.normcase(root_raw)
+    src = os.path.normcase(src_raw)
+    if not (src.startswith(root + os.sep) and os.path.isdir(src_raw)):
+        raise SaveError("not a deleted world: %s" % dir_path)
+    saves = saves_dir(game_dir)
+    try:
+        os.makedirs(saves, exist_ok=True)
+    except OSError as exc:
+        raise SaveError(str(exc)) from exc
+    base = _safe_component(_original_name(os.path.basename(src_raw)))
+    dest = os.path.join(saves, base)
+    if os.path.exists(dest):
+        dest = os.path.join(saves, "%s-restored-%s" % (base, _stamp()))
+        n = 1
+        while os.path.exists(dest):
+            dest = os.path.join(saves, "%s-restored-%s-%d" % (base, _stamp(), n))
+            n += 1
+    try:
+        shutil.move(src_raw, dest)
+    except OSError as exc:
+        raise SaveError(str(exc)) from exc
+    return dest
+
+
 # ── 启动参数 ────────────────────────────────────────────────────────────
+def supports_quick_play(game_version: str) -> bool:
+    """该游戏版本是否支持 ``--quickPlaySingleplayer``（1.20 引入）。
+
+    只明确拦截 ``1.x`` 且 ``x < 20`` 的版本；快照号（``23w14a``）或未来新号段
+    解析不出时不误拦，交由游戏自身参数处理。
+    """
+    m = re.match(r"^\s*1\.(\d+)", str(game_version or ""))
+    if not m:
+        return True
+    return int(m.group(1)) >= 20
+
+
 def quick_play_args(world_dir: str) -> list[str]:
     """1.20+ 的「直接进入世界」参数：``--quickPlaySingleplayer <目录名>``。
 

@@ -39,7 +39,7 @@
 - 参照已验证范式：[settings_dialog.py L350-L369](../src/settings_dialog.py#L350-L369)（每个 page 包 `QScrollArea` + `setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)` + `page.setMinimumWidth(0)`）。实例设置要同样禁止横向滚动、避免被挤成两列。
 
 ### T5 实例页「收起」键
-- 位置：实例页折叠相关（`QSplitter` 样式 [pages_instances.py L1272](../src/pages_instances.py#L1272) 附近；折叠按钮/`_list_panel_visible`/`fold`）。用户反馈：设计奇怪、位置会偏移。需重做为一个位置稳定、语义清晰的收起/展开控件。
+- 位置：实例页折叠相关（`QSplitter` 样式 [pages_instances.py L1272](../src/pages_instances.py#L1272) 附近；折叠按钮/`_list_panel_visible`/`fold`）。问题现象：折叠交互位置奇怪、会偏移。需重做为一个位置稳定、语义清晰的收起/展开控件。
 
 ### T6 左侧栏收起成纯图标（像 Blockhelm）
 - 位置：[main_window.py `NAV_KEYS`/`NAV_GROUPS` L54-L80](../src/main_window.py#L54-L80)、[`_build_ac_nav` L2094-L2136](../src/main_window.py#L2094-L2136)、`_populate_ac_nav`、导航 `QListWidget`。

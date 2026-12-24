@@ -59,7 +59,6 @@ ONBOARDING_DEFAULTS = {
 #   * frosted/transition are QSS/paint-time only, toasts are idle until shown.
 _APPEARANCE_EFFECTS = [
     ("page_transition", "settings.page_transition", 2, 0.3),
-    ("achievement_toasts", "settings.achievement_toasts", 2, 0.0),
     ("frosted_theme", "settings.frosted_theme", 4, 0.2),
     ("transparent_window", "settings.transparent_window", 5, 1.0),
     ("effect_light_trail", "settings.effect_light_trail", 8, 3.0),
@@ -67,13 +66,12 @@ _APPEARANCE_EFFECTS = [
 _STYLE_ORDER = ("minimal", "normal", "fancy", "custom")
 _STYLE_TIERS = {
     "minimal": set(),
-    "normal": {"page_transition", "achievement_toasts"},
+    "normal": {"page_transition"},
     "fancy": {key for key, _, _, _ in _APPEARANCE_EFFECTS},
     "custom": set(),      # resolved from the checkboxes instead
 }
 _EFFECT_MODULES = {
     "page_transition": "effect-page-transition",
-    "achievement_toasts": "effect-achievement-toast",
     "frosted_theme": "effect-frosted-glass",
     "transparent_window": "effect-acrylic-window",
     "effect_light_trail": "effect-liquid-trail",

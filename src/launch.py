@@ -212,7 +212,10 @@ def run_pre_launch_cmd(cmd: str, cwd: str = "", timeout: int = 60) -> tuple[bool
             cwd=cwd or None,
             shell=True,
             capture_output=True,
+            # 启动前命令可能输出中文（中文 Windows 控制台为 GBK）；
+            # 不带 errors='replace' 会让子进程解码线程抛 UnicodeDecodeError。
             text=True,
+            errors="replace",
             timeout=max(1, int(timeout)),
             creationflags=(getattr(subprocess, "CREATE_NO_WINDOW", 0)
                            if sys.platform == "win32" else 0),
@@ -756,7 +759,10 @@ def launch_process(cmd: list[str], mc_dir: str, log_path: str | None = None,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         creationflags=creationflags,
+        # round-268：mod 日志在中文系统可能混编 GBK；不加 errors='replace'
+        # 会让解码抛异常、_drain 线程退出不再消费管道，64KB 写满后游戏卡死。
         text=True,
+        errors="replace",
     )
 
     def _drain(stream) -> None:

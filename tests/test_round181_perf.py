@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """round-181：资源中心加载性能 / 加载器图标来源 判据。
 
-量化到的问题（见 docs/quality_punchlist.md 第十一章）：
+量化到的问题（见 docs/archive/quality_punchlist_legacy.md 第十一章）：
   * 三个页面各 new 一个 ImageLoader → 每次点详情重建连接池与内存缓存
   * 18.8 MB 的 CF 作者头像 GIF 被当图标下载，单个占满并发槽 25 秒
   * 落盘存原图：38 MB / 240 文件

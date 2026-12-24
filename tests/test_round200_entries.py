@@ -49,15 +49,18 @@ i18n_src = read("i18n.py")
 print("① 详情页「管理与诊断」一级入口")
 check("有分组标题", 't("instances.manage_group")' in pages_src)
 mgmt_block = pages_src.split("mgmt = [", 1)[1].split(
-    "mgmt_grid = QGridLayout()", 1)[0]
+    "mgmt_grid = FlowGrid", 1)[0]
 GRID_KEYS = [
     "health.title", "instances.crash_analyze", "instances.launch_diag",
     "instances.repair_deps_short", "instances.backup", "instances.restore",
     "instances.duplicate", "instances.open_folder",
 ]
 missing = [k for k in GRID_KEYS if k not in mgmt_block]
-check("8 个一级入口全在网格里", not missing, "缺：" + ",".join(missing))
-check("网格 4 列", "i // 4, i % 4" in pages_src)
+check("一级入口全在网格里（含 round-267 新增世界管理）",
+      not missing and "saves.tile" in mgmt_block, "缺：" + ",".join(missing))
+# round-243 起网格改用 FlowGrid，round-269 上限改 3 列排 3×3；同步过时断言。
+check("网格 FlowGrid 上限 3 列（9 项排 3×3 方阵）",
+      "mgmt_grid = FlowGrid" in pages_src and "max_cols=3" in pages_src)
 check("每格至少 40 高", "b.setMinimumHeight(40)" in pages_src)
 
 print("② 更多菜单只剩低频")
@@ -138,4 +141,4 @@ check("拼不出命令时如实写原因，不假装成功",
 print("== %s ==" % ("PASS" if not fails else "FAIL %d" % len(fails)))
 
 if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
+    sys.exit(1 if fails else 0)

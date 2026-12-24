@@ -1099,15 +1099,26 @@ class InstanceEditorPanel(QWidget):
         if item is None or not (item.flags() & Qt.ItemIsSelectable):
             return
         name = item.data(Qt.UserRole) or item.text()
+        # round-269：绝对路径拼 join 会丢弃根目录、".." 可越出资源目录删到外部；
+        # 先 realpath 校验必须落在目标内容目录内（且为直接子项），再弹确认框。
+        base_raw = os.path.realpath(self._content_dir(key))
+        target_raw = os.path.realpath(os.path.join(base_raw, name))
+        base = os.path.normcase(base_raw)
+        target = os.path.normcase(target_raw)
+        if (target == base or not target.startswith(base + os.sep)
+                or os.path.basename(name) != name or name in (".", "..")):
+            warn(self, t("inst.content_delete"), t("inst.content_invalid_path"))
+            return
         if not confirm(self, t("inst.content_delete"), name):
             return
-        target = os.path.join(self._content_dir(key), name)
         try:
-            if os.path.isdir(target):
+            if os.path.islink(target_raw):
+                os.unlink(target_raw)
+            elif os.path.isdir(target_raw):
                 import shutil
-                shutil.rmtree(target)
+                shutil.rmtree(target_raw)
             else:
-                os.remove(target)
+                os.remove(target_raw)
         except OSError as exc:
             warn(self, t("inst.content_delete"), str(exc))
         self._reload_content()

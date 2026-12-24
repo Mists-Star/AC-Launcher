@@ -601,6 +601,10 @@ def run_cancellable(command, *, cwd=None, timeout=None, check=False, **kwargs):
     allowed = ("stdout", "stderr", "stdin", "startupinfo", "env", "text",
                "encoding", "errors", "shell")
     popen_kwargs = {k: v for k, v in kwargs.items() if k in allowed}
+    # 安装器（Java jar）在中文 Windows 可能输出 GBK 文本；开启 text 时必须容错
+    # 解码，否则 communicate 的读取异常会让安装因「空输出/解码错误」误判失败。
+    if popen_kwargs.get("text") or popen_kwargs.get("encoding"):
+        popen_kwargs.setdefault("errors", "replace")
     # round-182：安装器（Forge / NeoForge / Cleanroom / OptiFine 的 jar）都是
     # 控制台程序。启动器是窗口应用，Popen 不带 CREATE_NO_WINDOW 就会弹出一个
     # 全黑的 cmd 窗口（例：拉起 D 盘 java26 时出现空白 cmd 窗口）。

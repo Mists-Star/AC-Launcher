@@ -733,6 +733,15 @@ QPushButton[cls="accent"] {
 }
 QPushButton[cls="accent"]:hover { background: $accent_hover; }
 QPushButton[cls="accent"]:pressed { background: $accent_press; }
+/* round-268：同 cls="play"，[cls="accent"] 属性选择器权重高于裸 :disabled，
+   不补这条禁用态仍是亮 accent 底（看着像能点）。置于 :hover/:pressed 之后，
+   保证禁用态下鼠标悬停也不会误亮。 */
+QPushButton[cls="accent"]:disabled {
+    background: $bg_input;
+    color: $text_disabled;
+    border: 1px solid $border;
+    font-weight: 400;
+}
 /* round-105 hero "play" button — same accent as the sidebar so it re-skins on
    every theme/accent change (must NOT be an inline stylesheet, which freezes
    the old accent at construction time). */
@@ -764,6 +773,11 @@ QPushButton[cls="danger"] {
     color: $danger;
 }
 QPushButton[cls="danger"]:hover { background: $danger_hover; }
+QPushButton[cls="danger"]:disabled {
+    background: $bg_input;
+    color: $text_disabled;
+    border: 1px solid $border;
+}
 /* secondary outline button (visible on both light and dark themes).
    round-121: $border (#E5E7EB on white) made the outline invisible — the
    home character action looked like bare text. Use the stronger outline tier. */
@@ -943,9 +957,8 @@ QListWidget::item:selected {
     color: $text_main;
 }
 #ac-nav::item:selected {
-    /* round-46（TRAE 视觉反馈）：AC 导航选中态之前用 accent_soft 浅紫底，
-     * 白主题下和未选中几乎无法区分（用户多次反馈"选中看不清"）。
-     * 与通用 QListWidget 选中态统一为 accent 实色 + 白字。 */
+    /* round-46：AC 导航选中态之前用 accent_soft 浅紫底，白主题下与未选中
+     * 难以区分；与通用 QListWidget 选中态统一为 accent 实色 + 白字。 */
     background: $accent;
     color: $text_on_accent;
     font-weight: 700;

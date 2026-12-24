@@ -89,7 +89,7 @@
 
 - **GPL v3**：BlockHelm、HMCL、Prism、MultiMC、PolyMC、Shard → 抄代码须整体 GPL 兼容（我们 license 未定，**先不抄代码，学思路/架构**）。
 - **MIT**：SkLauncher、Aether(?) → 较宽松但仍需署名。
-- 我们 license **未定** → 决定抄前先拍板。
+- 本项目 license **未定** → 引入外部代码前先确认授权方案。
 - 既有红线不变：不逆向 / 不复制专有资源。
 
 ---

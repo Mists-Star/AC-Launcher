@@ -1,8 +1,8 @@
 # round-100 记忆（2026-10-07）— 极简美学重构第二波
 
-玩家指令「ac搁太久了，赶快做完」→ 执行 round-99 拍板的第二波清单（其余页面
+迭代目标：推进长期搁置的收尾项，执行 round-99 定下的第二波清单（其余页面
 清扫 / 欢迎页·AC 标志 / 成就入口 / 动画三件套 / OptiFine 入口移除 + 验证归档）。
-第一波记忆见 `round99_memory.md`；施工计划 `.trae/documents/ac-minimal-ui-wave1.md`。
+第一波记忆见 `round99_memory.md`；施工依据为当时的极简 UI 第一波施工方案。
 
 ## 1. alpha 序盲区第二波清扫（系统性 ×10+ 处）
 
@@ -58,7 +58,7 @@
 * 按压反馈沿用既有 QSS（`QPushButton:pressed` / accent/secondary/chip 各有
   pressed 态），本轮未改。
 
-## 6. OptiFine 资源中心入口移除（拍板）
+## 6. OptiFine 资源中心入口移除（已定方案）
 
 `net_api.STORE_CATEGORIES` 去 `("optifine", ...)`；`pages_browse` 同步清理
 import、`_cat_btns["optifine"].setToolTip` 行（不删会 KeyError）、`_load`

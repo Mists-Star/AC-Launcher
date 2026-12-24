@@ -16,10 +16,11 @@ import time
 
 from PySide6.QtWidgets import (
     QDialog, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QScrollArea, QMenu,
+    QScrollArea, QMenu, QApplication,
 )
-from PySide6.QtCore import Qt, QSize
+from PySide6.QtCore import Qt, QSize, QTimer
 from PySide6.QtGui import QPixmap, QGuiApplication
+from shiboken6 import isValid
 
 from . import ui_kit
 from .theme import COLORS
@@ -140,7 +141,11 @@ class SavesDialog(QDialog):
         super().__init__(parent)
         self._inst = inst
         self._on_enter = on_enter
-        self._worker = None
+        self._closing = False        # done()/accept() 后拒绝迟到 worker 写 UI
+        self._worker = None          # 最近一次启动的 worker（兼容旧检查）
+        self._reload_worker = None   # 列表加载专用，不被备份/还原任务阻塞刷新
+        self._workers: list = []     # 所有在途 worker，防单槽覆盖与回调丢失
+        self._busy_paths: set = set()  # 正在备份/还原的世界路径，防刷新后重入
         self._rows: list[_WorldRow] = []
         game_dir = getattr(inst, "game_dir", "") or getattr(inst, "mc_dir", "")
         self._game_dir = game_dir
@@ -178,6 +183,12 @@ class SavesDialog(QDialog):
         self.refresh_btn.setIconSize(QSize(14, 14))
         self.refresh_btn.clicked.connect(self.reload)
         head.addWidget(self.refresh_btn)
+        self.deleted_btn = QPushButton(t("saves.deleted"))
+        self.deleted_btn.setMinimumHeight(30)
+        self.deleted_btn.setIcon(icon("delete"))
+        self.deleted_btn.setIconSize(QSize(14, 14))
+        self.deleted_btn.clicked.connect(self._open_deleted_menu)
+        head.addWidget(self.deleted_btn)
         folder_btn = QPushButton(t("saves.open_folder"))
         folder_btn.setMinimumHeight(30)
         folder_btn.setIcon(icon("folder"))
@@ -186,6 +197,14 @@ class SavesDialog(QDialog):
             lambda: open_local_path(self, self._game_dir, create=True))
         head.addWidget(folder_btn)
         bl.addLayout(head)
+
+        # round-268：实例运行中禁用还原/删除。与实例删除的 _guard_running 同源，
+        # 否则边写边换位世界目录会造成存档分叉甚至损坏。
+        self.warn_lbl = QLabel(t("saves.running_warn"))
+        self.warn_lbl.setWordWrap(True)
+        self.warn_lbl.setProperty("cls", "sub")
+        self.warn_lbl.setVisible(False)
+        bl.addWidget(self.warn_lbl)
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -206,20 +225,110 @@ class SavesDialog(QDialog):
         self._frameless.set_titlebar(self.titlebar)
         from .win_rounded import enable_win11_round_corners
         enable_win11_round_corners(self)
+        self._apply_running_guard()
+        # 对话框开着期间启动/退出游戏时自动同步锁定状态（只动按钮，不重建列表）。
+        self._guard_timer = QTimer(self)
+        self._guard_timer.setInterval(1500)
+        self._guard_timer.timeout.connect(self._poll_running_guard)
+        self._guard_timer.start()
         self.reload()
 
+    def _poll_running_guard(self) -> None:
+        if self.isVisible():
+            self._apply_running_guard()
+
+    # ── 运行态护栏 ──────────────────────────────────────────────────
+    def _main_window(self):
+        """找登记 ``_game_procs`` 的主窗口（parent 链优先，顶层窗口兜底）。"""
+        p = self.parent()
+        while p is not None:
+            if hasattr(p, "_game_procs"):
+                return p
+            p = p.parent()
+        for w in QApplication.topLevelWidgets():
+            if w is not self and hasattr(w, "_game_procs"):
+                return w
+        return None
+
+    def _is_running(self) -> bool:
+        iid = getattr(self._inst, "id", "")
+        if not iid:
+            return False
+        mw = self._main_window()
+        return iid in (getattr(mw, "_game_procs", None) or {})
+
+    def _apply_running_guard(self) -> bool:
+        locked = self._is_running()
+        self.warn_lbl.setVisible(locked)
+        self.deleted_btn.setEnabled(not locked)
+        for row in self._rows:
+            if not isValid(row):
+                continue
+            busy = (row.meta.get("path") or "") in self._busy_paths
+            # 运行中「进入世界」也禁用：否则对话框 accept 关掉后主窗因实例
+            # 已在运行拒绝重复启动，玩家看到的是「对话框没了、游戏没起来」。
+            row.enter_btn.setEnabled(not locked)
+            row.backup_btn.setEnabled(not busy)
+            row.restore_btn.setEnabled(not locked and not busy)
+            row.delete_btn.setEnabled(not locked and not busy)
+        return locked
+
     # ── 数据加载 ────────────────────────────────────────────────────
+    def _load_worlds(self) -> list[dict]:
+        # 先清历史版本遗留的 .ac_restore_tmp / .ac_old_*，再列世界（后台线程）。
+        sv.cleanup_stale_artifacts(self._game_dir)
+        return sv.all_worlds(self._game_dir)
+
+    def done(self, r: int) -> None:
+        # accept / reject / 点叉统一走这里；置标记后迟到的 worker 回调不再碰 UI。
+        self._closing = True
+        super().done(r)
+
+    def _start_worker(self, fn, *args, on_ok, on_err=None, is_reload: bool = False):
+        """统一启动后台任务并登记引用；只让同类任务互斥，不让备份阻塞刷新。"""
+        self._workers = [x for x in self._workers if x.isRunning()]
+        w = Worker(fn, *args)
+
+        def _done(res):
+            if not isValid(self):
+                return
+            self._drop_worker(w, is_reload)
+            if self._closing:
+                return
+            on_ok(res)
+
+        def _err(err):
+            if not isValid(self):
+                return
+            self._drop_worker(w, is_reload)
+            if self._closing:
+                return
+            if on_err is not None:
+                on_err(err)
+
+        w.finished.connect(_done)
+        w.error.connect(_err)
+        self._worker = w
+        if is_reload:
+            self._reload_worker = w
+        self._workers.append(w)
+        w.start()
+        return w
+
+    def _drop_worker(self, w, is_reload: bool) -> None:
+        self._workers = [x for x in self._workers if x is not w and x.isRunning()]
+        if is_reload and self._reload_worker is w:
+            self._reload_worker = None
+
     def reload(self) -> None:
-        if self._worker is not None and self._worker.isRunning():
+        if self._reload_worker is not None and self._reload_worker.isRunning():
             return
+        self._apply_running_guard()
         self._clear_host()
         self.status.setText(t("saves.loading"))
         self.count_lbl.setText("")
-        w = Worker(sv.all_worlds, self._game_dir)
-        w.finished.connect(self._on_worlds)
-        w.error.connect(self._on_error)
-        self._worker = w
-        w.start()
+        self._start_worker(self._load_worlds, on_ok=self._on_worlds,
+                           on_err=self._on_error, is_reload=True)
 
     def _clear_host(self) -> None:
         self._rows = []
@@ -253,10 +362,13 @@ class SavesDialog(QDialog):
             self.host_lay.addWidget(row)
         self.host_lay.addStretch(1)
         self.status.setText("")
+        self._apply_running_guard()
 
     # ── 操作 ────────────────────────────────────────────────────────
     def enter_world(self, meta: dict) -> None:
         """交给主窗按正常启动流程走（体检 / Java / 日志都在那边）。"""
+        if self._apply_running_guard():
+            return
         path = meta.get("path") or ""
         if not path:
             return
@@ -266,22 +378,44 @@ class SavesDialog(QDialog):
         self.accept()
         self._on_enter(path)
 
-    def backup_world(self, meta: dict, row: _WorldRow) -> None:
-        row.backup_btn.setEnabled(False)
-        self.status.setText(t("saves.backing_up", name=meta.get("name", "")))
-        w = Worker(sv.backup_world, meta.get("path"), self._game_dir)
-        w.finished.connect(lambda p: self._on_backup_done(p, meta, row))
-        w.error.connect(lambda e: self._on_op_failed(e, row, "saves.backup_failed"))
-        self._worker = w
-        w.start()
+    @staticmethod
+    def _row_set_enabled(row, attr: str, enabled: bool) -> None:
+        """行可能已被刷新清掉：只在 C++ 对象仍存活时触碰按钮。"""
+        try:
+            if isValid(row):
+                btn = getattr(row, attr, None)
+                if btn is not None and isValid(btn):
+                    btn.setEnabled(enabled)
+        except RuntimeError:
+            pass
 
-    def _on_backup_done(self, path, meta: dict, row: _WorldRow) -> None:
-        row.backup_btn.setEnabled(True)
+    def _release_busy(self, path: str) -> None:
+        self._busy_paths.discard(path)
+
+    def backup_world(self, meta: dict, row: _WorldRow) -> None:
+        path = meta.get("path") or ""
+        if not path or path in self._busy_paths:
+            return
+        self._busy_paths.add(path)
+        self._row_set_enabled(row, "backup_btn", False)
+        self.status.setText(t("saves.backing_up", name=meta.get("name", "")))
+        self._start_worker(
+            sv.backup_world, path, self._game_dir,
+            on_ok=lambda p: self._on_backup_done(p, meta, row, path),
+            on_err=lambda e: self._on_op_failed(e, row, "saves.backup_failed", path))
+
+    def _on_backup_done(self, zip_path, meta: dict, row: _WorldRow, path: str) -> None:
+        self._release_busy(path)
+        self._row_set_enabled(row, "backup_btn", True)
         self.status.setText("")
         toast(self, t("saves.backup_done", name=meta.get("name", ""),
-                      path=os.path.basename(str(path))))
+                      path=os.path.basename(str(zip_path))))
 
     def restore_world(self, meta: dict, row: _WorldRow) -> None:
+        # 页头已有警告条，不再弹 toast：无主窗浮层时 toast 会退化为模态
+        # info()，既打断操作又会让离屏构造挂住。
+        if self._apply_running_guard():
+            return
         backups = sv.list_backups(meta.get("path") or "", self._game_dir)
         if not backups:
             toast(self, t("saves.no_backup"))
@@ -297,27 +431,39 @@ class SavesDialog(QDialog):
             row.restore_btn.rect().bottomLeft()))
 
     def _do_restore(self, meta: dict, row: _WorldRow, backup: dict) -> None:
+        # 页头已有警告条，不再弹 toast：无主窗浮层时 toast 会退化为模态
+        # info()，既打断操作又会让离屏构造挂住。
+        if self._apply_running_guard():
+            return
+        path = meta.get("path") or ""
+        if not path or path in self._busy_paths:
+            return
         if not confirm(self, t("saves.restore"), t(
                 "saves.restore_confirm",
                 name=backup.get("name", ""), world=meta.get("name", ""))):
             return
-        row.restore_btn.setEnabled(False)
+        self._busy_paths.add(path)
+        self._row_set_enabled(row, "restore_btn", False)
+        self._row_set_enabled(row, "delete_btn", False)
         self.status.setText(t("saves.restoring"))
-        path = meta.get("path") or ""
-        w = Worker(sv.restore_backup, backup["path"], path, self._game_dir)
-        w.finished.connect(lambda safety: self._on_restore_done(safety, row))
-        w.error.connect(lambda e: self._on_op_failed(e, row, "saves.restore_failed"))
-        self._worker = w
-        w.start()
+        self._start_worker(
+            sv.restore_backup, backup["path"], path, self._game_dir,
+            on_ok=lambda safety: self._on_restore_done(safety, row, path),
+            on_err=lambda e: self._on_op_failed(e, row, "saves.restore_failed", path))
 
-    def _on_restore_done(self, safety, row: _WorldRow) -> None:
-        row.restore_btn.setEnabled(True)
+    def _on_restore_done(self, safety, row: _WorldRow, path: str = "") -> None:
+        self._release_busy(path)
+        self._row_set_enabled(row, "restore_btn", True)
         self.status.setText("")
         toast(self, t("saves.restore_done",
                       path=os.path.basename(str(safety or "")) or "-"))
         self.reload()
 
     def delete_world(self, meta: dict, row: _WorldRow) -> None:
+        # 页头已有警告条，不再弹 toast：无主窗浮层时 toast 会退化为模态
+        # info()，既打断操作又会让离屏构造挂住。
+        if self._apply_running_guard():
+            return
         if not confirm(self, t("saves.delete"), t(
                 "saves.delete_confirm", name=meta.get("name", ""))):
             return
@@ -330,11 +476,54 @@ class SavesDialog(QDialog):
         toast(self, t("saves.delete_done", path=os.path.basename(dest)))
         self.reload()
 
-    def _on_op_failed(self, err, row: _WorldRow, key: str) -> None:
-        for b in (getattr(row, "backup_btn", None),
-                  getattr(row, "restore_btn", None),
-                  getattr(row, "delete_btn", None)):
-            if b is not None:
-                b.setEnabled(True)
+    def _on_op_failed(self, err, row: _WorldRow, key: str, path: str = "") -> None:
+        self._release_busy(path)
+        self._row_set_enabled(row, "backup_btn", True)
+        self._row_set_enabled(row, "restore_btn", True)
+        self._row_set_enabled(row, "delete_btn", True)
+        self._apply_running_guard()
         self.status.setText("")
         toast(self, t(key, err=err))
+
+    # ── 最近删除（软删闭环）─────────────────────────────────────────
+    def _open_deleted_menu(self) -> None:
+        # 页头已有警告条，不再弹 toast：无主窗浮层时 toast 会退化为模态
+        # info()，既打断操作又会让离屏构造挂住。
+        if self._apply_running_guard():
+            return
+        # 不在主线程遍历几十个已删世界算体积（可能几十 GB 卡死 UI）。
+        items = sv.list_deleted(self._game_dir, with_size=False)
+        menu = QMenu(self)
+        if not items:
+            act = menu.addAction(t("saves.deleted_empty"))
+            act.setEnabled(False)
+        else:
+            hint_act = menu.addAction(t("saves.deleted_hint"))
+            hint_act.setEnabled(False)
+            menu.addSeparator()
+            for d in items[:20]:
+                label = t("saves.deleted_item_nosize", name=d["name"],
+                          when=_fmt_time(d["mtime"]))
+                act = menu.addAction(icon("refresh"), label)
+                act.triggered.connect(
+                    lambda _c=False, dd=d: self._do_restore_deleted(dd))
+        menu.exec(self.deleted_btn.mapToGlobal(
+            self.deleted_btn.rect().bottomLeft()))
+
+    def _do_restore_deleted(self, item: dict) -> None:
+        # 页头已有警告条，不再弹 toast：无主窗浮层时 toast 会退化为模态
+        # info()，既打断操作又会让离屏构造挂住。
+        if self._apply_running_guard():
+            return
+        if not confirm(self, t("saves.deleted"), t(
+                "saves.deleted_restore_confirm", name=item["name"])):
+            return
+        self.deleted_btn.setEnabled(False)
+        try:
+            sv.restore_deleted(item["path"], self._game_dir)
+        except sv.SaveError as exc:
+            self.deleted_btn.setEnabled(True)
+            toast(self, t("saves.restore_failed", err=str(exc)))
+            return
+        toast(self, t("saves.deleted_restore_done", name=item["name"]))
+        self.reload()

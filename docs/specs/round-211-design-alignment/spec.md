@@ -1,6 +1,6 @@
 # round-211 — 整体设计比对（8 域 × 上游源码）
 
-> **决策来源**：主理人 2026-11-08「先 c/p，然后整体设计比对一下，一起干了」。
+> **决策来源**：2026-11-08 确定先做修复收尾（c/p），再做整体设计比对并一并实施。
 > **性质**：`56452d2` 之后、全启动器**设计层**对齐度盘点；不是再找一遍 bug，
 > 不重复 `round-208-store-alignment/spec.md` §2 的 12 条资源中心细节。
 > **证据口径**：上游 `repo:path:line` 相对 `_scratch/upstream/src/<repo>/`（57 文件快照，
@@ -28,7 +28,7 @@ AC 侧 8 域均实读。补齐方向（推测路径，不构成证据）：
 | 1 IA | 主页面 / 全局栈 | 未核实（快照无 MainWindow；仅见下载域 6 tab：`hmcl:…/ui/download/DownloadPage.java:119-126`） | `src/main_window.py:100-104` `STACK_INDEX` 8 固定页 + `FEATURE_BASE_INDEX=8`；`:1939-1997` 全局 `QStackedWidget`，`:4123` 惰性 `_ensure_page` | 未核实 |
 | 1 IA | 页内子栈 | `hmcl:…/DownloadPage.java:71-72` tab 切换独立于 sidebar；`prism:…/ResourceDownloadDialog.cpp:319-336` 分页容器跨页同步 `searchTerm` | `src/pages_browse.py:563-565` 列表↔详情 `_stack`；`:1137-1164` `_open_detail/_close_detail` | 部分对齐（层级不同） |
 | 1 IA | 侧栏 | `hmcl:…/DownloadPage.java:132-140` `startCategory("GAME"/"CONTENT")` 分组挂 tab | `src/main_window.py:82-93` `NAV_GROUPS` 分组侧栏 | **已对齐** |
-| 1 IA | 详情形态 | `prism:…/ResourcePage.ui:29-62` QSplitter 三栏同屏；`pclce:…/PageDownloadCompDetail.xaml:8-9` 独立详情页 | `src/pages_browse.py:563-565,1137-1164` 整页切换不新开窗口 | **故意的 1%**（round-208 §4 拍板 B） |
+| 1 IA | 详情形态 | `prism:…/ResourcePage.ui:29-62` QSplitter 三栏同屏；`pclce:…/PageDownloadCompDetail.xaml:8-9` 独立详情页 | `src/pages_browse.py:563-565,1137-1164` 整页切换不新开窗口 | **故意的 1%**（round-208 §4 定稿 B） |
 | 1 IA | 返回语义 | `hmcl:…/DownloadPage.java:242-291` `DownloadNavigator implements Navigation`（`onPrev/onNext/canPrev`）；`prism:…/ResourceDownloadDialog.cpp:319-336` 换页灌上一页搜索词 | `src/main_window.py:4483` `_show_page` 直接 `setCurrent` 无历史栈；`src/pages_browse.py:1156` 手动切回 | **结构性偏离** |
 | 2 实例 | 元数据 | `prism:…/ResourceDownloadDialog.cpp:57,66` 强类型 `MinecraftInstance*`；`:259-262` `getPackProfile()->getComponentVersion("net.minecraft")` | `src/instances.py:37` `Instance` + `:108-148` 四种目录布局 + `:453` `detect_format`；`src/core/instance_marker.py:43-180` 指纹 | 部分对齐（无组件版本对象） |
 | 2 实例 | 版本隔离 | `hmcl:…/DownloadPage.java:335` `shouldIsolateNewInstance(modded)`；`:349-351` builder 显式 `enableIsolation()` | `src/instances.py:108-109` 靠目录形状推断；`src/launch.py:112` `resolve_game_dir` | 部分对齐 |
@@ -74,8 +74,8 @@ AC 侧 8 域均实读。补齐方向（推测路径，不构成证据）：
 | B3 | 离线可用 | `src/net_api.py:148-149,730-732`；`src/login_dialog.py:621`；`src/batch_download.py:9-10` | 无网 / 正版不可用时仍能启动 |
 | B4 | 无外部遥测 | 全仓 Grep `telemetry/sentry/umeng/analytics` 无外部上报命中；`src/aclive.py:12` 仅 `AC_LIVE=1` 本地调试口 | 不为「像上游」引入埋点（Grep 未见，非全量行为审计） |
 | B5 | 便携目录 | `src/paths.py:9,26-27,35-38`；`src/core/backup.py:3` | data/config/backups 与 exe 并列，不写注册表 |
-| B6 | 公益镜像 + 默认双源 | `src/net_api.py:1445-1449,1463`；`src/store_search.py:151,170-172` | round-140 拍板，不悄悄换后端 |
-| B7 | 详情整页切换 / 不静默收窄搜索 | `src/pages_browse.py:563-565,601` vs `prism:…/ModFilterWidget.cpp:259-262` 上游会预填实例版本 | round-208 拍板 B + round-209：静默收窄让 FTB 整批消失 |
+| B6 | 公益镜像 + 默认双源 | `src/net_api.py:1445-1449,1463`；`src/store_search.py:151,170-172` | round-140 定稿，不悄悄换后端 |
+| B7 | 详情整页切换 / 不静默收窄搜索 | `src/pages_browse.py:563-565,601` vs `prism:…/ModFilterWidget.cpp:259-262` 上游会预填实例版本 | round-208 定稿 B + round-209：静默收窄让 FTB 整批消失 |
 | B8 | 沿用 `Worker`/`TrackedThread`/`ImageLoader` | `src/downloader.py:41` | 不移植上游线程模型 |
 
 ## 4. C. 上游自己也有坑（99% 参考 ≠ 照抄）
@@ -103,4 +103,4 @@ AC 侧 8 域均实读。补齐方向（推测路径，不构成证据）：
 | 5 隐私合规 | 加密失败拒绝明文 + 原子写、脱敏多形态、敏感键单一清单、条款/README 文案对齐实际域名 | 翻译服务 / authlib 后台更新 / 开机自动拉皮肤是否改「显式触发」= 产品决策 |
 | 6 历史项 | classpath 基准、ProgressWorker 终态、CF 依赖树、弹窗收敛 3 处、教程 `reject()` 单点 | 缺库秒退是否记 `degraded`、启动前缺前置是否拦截、Java 四套判据一次性统一、`save_config` merge-on-write（4 份快照 + 5 套测试钉住，牵一发动全身） |
 
-> 产品拍板项在 §十八单列，不替主理人决定。
+> 产品决策项在 §十八单列，未擅自决定。

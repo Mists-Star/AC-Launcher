@@ -1,12 +1,12 @@
 # round-208 — 资源中心「99% 代码级对齐」对照规格
 
-> **决策来源**：主理人「这样，我们直接仿照其他启动器学一遍吧」→ 选择「整套对齐含整页重做」→ 追加
-> 「注意是 99% 的代码参考学习」。
+> **决策来源**：参考主流启动器整体设计 → 选择「整套对齐含整页重做」。
+> 对齐粒度：约 99% 代码级参考学习。
 > **本文件性质**：Task #353 的交付物。逐条写清「上游怎么做（含 `repo:path:line` 与代码片段）→
 > AC 落到哪个文件/函数 → 用哪条回归断言证明落地」。
-> **状态**：2026-11-07 主理人拍板 3 个 IA 分歧（§4）；**2026-11-08 阶段二已按拍板落地**
+> **状态**：2026-11-07 已确定 3 个 IA 分歧方案（§4）；**2026-11-08 阶段二已按方案落地**
 > （数据层 + 整页重做 + IA 护栏，回归 77/77），落地清单与新增偏离见 §4.1。
-> **拍板结果与推荐项不一致处以拍板为准**。
+> **最终方案与推荐项不一致处以定稿表为准**。
 > **日期**：2026-11-07 ｜ 关联：`docs/quality_punchlist.md` §十四、`CHANGELOG.md` round-207。
 
 ---
@@ -44,7 +44,7 @@
 - **1% 的偏离只有四类，且必须显式登记**：
   1. AC 品牌视觉（配色 / 圆角 / 图标体系 / `ui_kit` 组件）不照搬上游皮肤；
   2. 中文文案走 `src/i18n.py` 中英对称门禁，不复制上游翻译字符串；
-  3. 无官方 CF key 时继续走 `mod.mcimirror.top` 公益镜像（round-140 主理人拍板），
+  3. 无官方 CF key 时继续走 `mod.mcimirror.top` 公益镜像（round-140 已定方案），
      不为了「像别人」悄悄换后端；
   4. 沿用 AC 既有的 `Worker` / `TrackedThread` / `ImageLoader` 基础设施，不移植 Qt/C++/Java 线程模型。
 
@@ -69,9 +69,9 @@ AC 计划以 GPL-3.0 开源，仍不做整段搬运。既有红线不变：不�
 | 缓存 | `metacache` 落盘 + 内存 pixmap | ETag / Last-Modified + 304 + TTL | 下载源候选回退 | 内存 30min / 磁盘 24h，过期即等网络 |
 
 **结论**：三家在「服务端过滤 + 立即渲染 + 缓存」上完全一致，分歧只在 **版式与分页**。
-按主理人拍板，本规格采用 **筛选侧栏 / 结果区两栏 + 详情保留整页切换 + PCL-CE 页码器与
+按既定方案，本规格采用 **筛选侧栏 / 结果区两栏 + 详情保留整页切换 + PCL-CE 页码器与
 双源游标 + HMCL/Prism 的 URL 参数**，即 §2 的 12 条。详见 §4。
-> ⚠ 上游 Prism 是三栏（详情也在同屏），主理人明确选择**保留现有整页切换**，
+> ⚠ 上游 Prism 是三栏（详情也在同屏），方案明确选择**保留现有整页切换**，
 > 因此本轮的「整页重做」= 筛选侧栏 + 结果区 + 页码器 + 卡片/徽章/缓存重做，
 > **详情形态不动**（这正是 1% 偏离之一，登记在 §0.3）。
 
@@ -192,8 +192,8 @@ HMCL 同构：`hmcl:…/ModrinthRemoteAddonRepository.java:149-163`（`project_t
 > 与 `pclce:PageComp.xaml:33-106` 的版本 / 加载器**都是玩家显式选的**，上游没有
 > 「按当前实例偷偷过滤」这回事；HMCL 的 `gameVersion` 同样来自 `args.versions`。
 > 联网 A/B 实测：CF「FTB」409 → 58 条（-86%）、「FTB Quests」140 → 27 条且
-> `can_next=False`，FTB 官方 Forge/NeoForge 版本整批消失（主理人当日报「一部分
-> mod 搜不到」）。
+> `can_next=False`，FTB 官方 Forge/NeoForge 版本整批消失（当日复现部分
+> mod 搜不到现象）。
 > **现行口径**：`_collect_filters()` 只取侧栏值；`set_target()` 只用 editable
 > combo 的 `setPlaceholderText()` 给提示，不产生真实筛选；版本 / 加载器继续用于
 > 详情页推荐版本与卡片兼容性徽章。断言见 `tests/test_round209_store_regression.py`。
@@ -261,7 +261,7 @@ Prism 则用 `prism:…/ResourceModel.cpp:455-460` 的「本页条数 < 25 → F
   `search_all_paged()`），`StorePage` 用 `{mr:{offset,total}, cf:{offset,total}}` 管状态。
 - **断言点**：两源各自推进、互不覆盖；`total` 到顶后不再发请求；单源失败不影响另一源游标。
 
-### 2.6 分页模型 — **已拍板：真页码器（PCL-CE 口径）**
+### 2.6 分页模型 — **已定方案：真页码器（PCL-CE 口径）**
 
 Prism：`prism:…/ResourceModel.cpp:162-169` `fetchMore()` → `search()`，
 `:435-470` 到手即 `beginInsertRows` 增量 append；`prism:…/modrinth/ModrinthModel.cpp:81-91`
@@ -269,7 +269,7 @@ Prism：`prism:…/ResourceModel.cpp:162-169` `fetchMore()` → `search()`，
 PCL-CE：`pclce:…/PageComp.xaml.cs:15` `PageSize = 40`、`:34-48` 按页切片、
 `:295-297` `targetResultCount = (page + 1) * PageSize`；
 `pclce:…/PageCompViewModel.cs:55-69` 页码器依据双源 `offset < total` 决定可否翻页。
-**拍板结果：采用 B（PCL-CE 真页码器）**。落地 `PageSize=40` 口径、
+**定稿方案：采用 B（PCL-CE 真页码器）**。落地 `PageSize=40` 口径、
 `targetResultCount=(page+1)*PageSize`、双源 `offset<total` 决定可否翻页、
 `ReplaceProjects()` 整体替换只触发一次布局。round-207 的 **按源渐进渲染保留**：
 它负责「同一页内两源先后到达时的首屏出卡」，与页码器不冲突；被替换的只是
@@ -352,7 +352,7 @@ await _cacheService.SetAsync(cacheKey, body, new CachePolicy{ AbsoluteExpiration
   `pclce:PCL.Core/Minecraft/ResourceProject/ModDependencyResolver.cs` 负责前置依赖。
 - **AC 现状**：`src/pages_browse.py:984-1014` 用 `_stack` 整页切到 `src/store_detail.py`；
   版本 / 前置 / 中文简介在点开后串行请求。
-- **AC 落地点**：**详情形态不动**（主理人拍板），`self._stack` 继续承载
+- **AC 落地点**：**详情形态不动**（已定方案），`self._stack` 继续承载
   「列表 ↔ 详情」整页切换；`store_detail.py` 的 `StoreDetailPanel` 保持 `QWidget`；
   只补「可见卡片预取版本列表（限 3 条）」以降低点开后的串行等待。
 - **断言点**：选中卡片切到详情、返回回列表，全程不新开窗口；预取并发有上限；
@@ -389,7 +389,7 @@ await _cacheService.SetAsync(cacheKey, body, new CachePolicy{ AbsoluteExpiration
 
 | # | 差距 | 现状位置 | 对应规格 |
 |---|---|---|---|
-| 1 | 无筛选侧栏（**详情整页切换是主理人保留项，不算差距**） | `src/pages_browse.py:433-529` | §2.1 / §2.10 |
+| 1 | 无筛选侧栏（**详情整页切换是既定保留项，不算差距**） | `src/pages_browse.py:433-529` | §2.1 / §2.10 |
 | 2 | CF 请求缺版本/加载器/分类参数 | `src/net_api.py:1564-1572` | §2.3 |
 | 3 | MR 请求缺版本/加载器 facets | `src/net_api.py:2579` | §2.3 |
 | 4 | 排序写死 `sortField=1` | `src/net_api.py:1570` | §2.4 |
@@ -403,15 +403,15 @@ await _cacheService.SetAsync(cacheKey, body, new CachePolicy{ AbsoluteExpiration
 
 ---
 
-## 4. 主理人拍板结果（2026-11-07，已定）
+## 4. 方案定稿结果（2026-11-07，已定）
 
-| 分歧 | 拍板 | 依据 / 影响 |
+| 分歧 | 定稿方案 | 依据 / 影响 |
 |---|---|---|
 | **A. 分页模式** | ✅ **真页码器（PCL-CE）** | 与 §十四 P0-3「真分页」一致；双源 `offset/total` 游标天然适配。代价：替换 round-207 的无限滚动 `_more()` 闸门，但按源渐进渲染保留 |
-| **B. 详情形态** | ✅ **保留整页切换**（**否决了推荐的三栏同屏**） | 主理人选择现有 `_stack` 列表↔详情整页切换；不开窗口、不新建 QDialog。骨架因此是**两栏**而非三栏 |
-| **C. 默认来源** | ✅ **保持「全部」双源** | 维持 round-140 拍板；只把「来源」提升为筛选侧栏一级控件，不悄悄改后端 |
+| **B. 详情形态** | ✅ **保留整页切换**（**否决了推荐的三栏同屏**） | 方案选定现有 `_stack` 列表↔详情整页切换；不开窗口、不新建 QDialog。骨架因此是**两栏**而非三栏 |
+| **C. 默认来源** | ✅ **保持「全部」双源** | 维持 round-140 定稿；只把「来源」提升为筛选侧栏一级控件，不悄悄改后端 |
 
-> 拍板后 §2.1 / §2.6 / §2.10 / §3 / §5 / §6 / §7 已全部按结果修订。
+> 方案定稿后 §2.1 / §2.6 / §2.10 / §3 / §5 / §6 / §7 已全部按结果修订。
 > 规格与推荐项冲突处一律以本表为准；阶段二（Task #354）直接按此实现，不再二次确认。
 
 ### 4.1 阶段二落地结果（2026-11-08）
@@ -479,9 +479,9 @@ await _cacheService.SetAsync(cacheKey, body, new CachePolicy{ AbsoluteExpiration
 
 ## 7. 明确不做（防止范围蔓延）
 
-- ❌ 不换后端：官方 CF key / 国内聚合 API 属 §十四 P2，需主理人授权，本轮默认镜像行为不动。
+- ❌ 不换后端：官方 CF key / 国内聚合 API 属 §十四 P2，需额外授权申请，本轮默认镜像行为不动。
 - ❌ 不复制上游源码文本，只对齐行为与参数（§0.4）。
 - ❌ 不把 PCL-CE 的 `sortField` 取值直接套到 MCIM 镜像（§2.4 复核纪律）。
 - ❌ 不改 `Worker` / `TrackedThread` / 打包链路；不碰 `D:\Appdata\AC_Launcher` 直到 Task #356。
-- ❌ 不因为「像别人」推翻主理人已拍板的 round-140 默认源与 round-207 实测排序值。
-- ❌ **不把详情改成 Prism 式第三栏**：主理人 2026-11-07 明确选择保留整页切换。
+- ❌ 不因为「像别人」推翻已确定的 round-140 默认源与 round-207 实测排序值。
+- ❌ **不把详情改成 Prism 式第三栏**：2026-11-07 已明确选择保留整页切换。

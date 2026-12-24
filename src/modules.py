@@ -54,8 +54,10 @@ EFFECT_CONFIG_KEYS: dict[str, bool] = {
     "transparent_window": False,   # 透底：系统 Acrylic 半透明窗口
     "effect_light_trail": False,   # 液态流光：卡片曳光 + 反射扫光
     "page_transition": False,      # 页面切换淡入动画
-    "achievement_toasts": False,   # 成就解锁弹窗
 }
+# 已下线的特效配置键：不放进 EFFECT_CONFIG_KEYS（避免设置页 _sync_ui_to_cfg
+# 往快照写入新键造成恒脏误弹保存框），但旧已装特效模块切换时静默忽略。
+RETIRED_EFFECT_KEYS = frozenset({"achievement_toasts"})
 
 _RE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -535,9 +537,15 @@ def apply_effect_module(mod: ModuleInfo, reapply: bool = True) -> bool:
     payload = module_payload(mod)
     if not payload:
         raise ModuleError("特效模块缺少 effect.json")
-    settings = payload.get("settings") or payload.get("config") or {}
-    if not isinstance(settings, dict) or not settings:
+    raw_settings = payload.get("settings") or payload.get("config") or {}
+    if not isinstance(raw_settings, dict) or not raw_settings:
         raise ModuleError("effect.json 的 settings 为空")
+    settings = {k: v for k, v in raw_settings.items()
+                if k not in RETIRED_EFFECT_KEYS}
+    if not settings:
+        # 只含已下线特效键的旧模块（如旧「成就弹窗」）：无操作成功返回，
+        # 不把退役键写进配置，也不抛「未知特效键」。
+        return True
     unknown = [k for k in settings if k not in EFFECT_CONFIG_KEYS]
     if unknown:
         raise ModuleError(f"effect.json 含未知特效键：{', '.join(unknown)}")

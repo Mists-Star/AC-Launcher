@@ -3,7 +3,7 @@
 > round-93 起。目标：**不加新功能模块，把"启动"这一件事做深**——
 > 从「所有实例走同一条启动链路」升级为「区分启动方式 + 自动选对方式」。
 >
-> 本文件是施工图，TRAE 按 round 顺序实现，WorkBuddy 按 round 收推送。
+> 本文件是施工图，功能实现按 round 顺序推进，提交与推送按 AGENTS.md 分工由仓库侧统一执行。
 
 ---
 
@@ -146,6 +146,6 @@ safe_suggested: bool = False  # 安全模式是否已建议过（防反复弹）
 
 ## 六、与既有纪律的关系
 
-- 遵循 `AGENTS.md`：TRAE 只写代码不碰 git；每 round 更新 `CHANGELOG.md`（`## round-NN（日期）— 主题`）
+- 遵循 `AGENTS.md` 分工纪律（代码实现不直接执行 git 提交/推送）；每 round 更新 `CHANGELOG.md`（`## round-NN（日期）— 主题`）
 - 诊断脚本 `_` 开头（已 gitignore）
 - 版本号 `v1.0.0` 仍待 `RELEASE_1.0.0_CHECKLIST.md` 全完工，本批次**不 bump**

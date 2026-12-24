@@ -8,8 +8,8 @@
 - **起因**：MC 像素字体属「字体不随包」（玩家 2026-09-25 决定）。发布环境
   三级查找（`data/fonts` → `assets/fonts` → 系统含 "minecraft" 的 family）
   **每一级都失败** → 两个启动页实际永远渲染系统 fallback 字体，是死路径。
-- **拍板**：用 `AskUserQuestion` 让玩家在「手绘矢量 monogram / 几何极简字 /
-  唯美衬线」三选一 → **手绘矢量 monogram**。
+- **方案选择**：从「手绘矢量 monogram / 几何极简字 / 唯美衬线」三个候选中
+  选定 → **手绘矢量 monogram**。
 - **实现**：几何放 `brand.py`（品牌单一来源，两个启动页复用）：
   - `_sample_cubic` / `_sample_quad` / `_sample_arc` 采样中轴线；
   - `brush_path(points, w0, w1, wmid)`：沿中轴线生成**填充式锥形笔锋多边形**

@@ -4,9 +4,248 @@
 > `round-NN` 内部迭代号。对外版本号只有在按《RELEASE\_1.0.0\_CHECKLIST.md》
 > 全部完工、完成首个 release 时才一次性打上 `v1.0.0`。
 > **补记说明（2026-09-16）**：下列 round-78 ~ round-91 为 09-03 ~ 09-12 期间
-> TRAE 迭代完成、但当时未同步 CHANGELOG 的批次（代码随 `57825e6` 一并入库）。
+> 早期迭代完成、但当时未同步 CHANGELOG 的批次（代码随 `57825e6` 一并入库）。
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
+
+## round-270（2026-12-23）— 剥除成就页与关闭默认远程索引 / 文档侧开源脱敏（P1-5）
+
+按产品方案确认推进两件事：①不再新建 `AC-Launcher-Features` 远程仓库、关闭默认远程索引，
+并剥除成就页（UI 页面与解锁弹窗）；②完成 `docs/audit_2026-12-22_full.md` P1-5 文档侧脱敏。
+本轮仅本地改代码与文档、跑回归，未执行任何 git 写操作（add/commit/push 均未动）。
+
+### 1. 远程功能包索引默认关闭
+- `src/features.py`：`DEFAULT_FEATURE_INDEX_URL` 由指向空仓库的 GitHub 地址改为 `""`；
+  `fetch_feature_index()` 在 URL 为空时**直接返回 `[]`，不调用 `urlopen`、不抛 FeatureError**；
+  显式传入非空 URL 时保持原拉取语义（失败仍抛 FeatureError），并过滤已下线扩展 id。
+- `src/modules_page.py`：仅在配置了非空 `DEFAULT_FEATURE_INDEX_URL` 时显示「远程安装」按钮、
+  触发 `_load_remote_features()`；`_install_feature_remote` 在无索引地址时直接返回。
+  本地文件安装与指定链接安装入口保持可用，内置包（音乐/控制台）安装、删除、恢复不受影响。
+
+### 2. 成就页与成就弹窗剥除（保留最小存储后端兼容已装音乐包）
+- **扩展 id 退役拦截**：`src/features.py` 新增 `RETIRED_PACK_IDS = frozenset({"achievements"})`，
+  在 `validate_manifest` 与 `install_from_script` 统一拒绝。由此 `scan_installed`（扫 `<data>/features`）、
+  `_bundled_packs`（扫 `assets/features`）、`ensure_builtins`、`list_builtins`、`restore_builtin`、
+  zip/文件夹安装全部自动跳过或拒绝 `achievements`。**磁盘上玩家已装的 `<data>/features/achievements`
+  目录保持原样不删除**，只是不再扫描、加载或出现在任何列表里。
+- **删除页面与弹窗 UI**：
+  - 删除内置包源码目录 `assets/features/achievements/`；`AC_PiTest_noupx.spec` 对 `a.datas` 增加
+    `_DROP_DATA_PREFIXES` 过滤（同时过滤 `assets/features/achievements` 与
+    `assets/modules/bundle/effect-achievement-toast`），防构建缓存残留进包。
+  - `src/main_window.py`：`FEATURE_ALIASES` 移除 `"achievements"`；删除 `_show_achievement_toast`
+    方法及 `_ach.toast` 信号连接（`show_toast` 通用轻提示与 `_active_toasts` 列表保持不变）。
+    旧 `show_page("achievements")` 返回 `False` 留在原页；`feature:achievements` 解析回 `home`。
+  - `src/settings_dialog.py`：高级分区「页面入口」移除「成就」按钮，保留「控制台」按钮。
+- **配套「成就弹窗」特效模块下线**：
+  - 删除 `assets/modules/bundle/effect-achievement-toast/` 及其在 `assets/modules/catalog.json`
+    的条目（模块市场不再出现）。
+  - `src/onboarding.py`：`_APPEARANCE_EFFECTS`、`_STYLE_TIERS["normal"]`、`_EFFECT_MODULES`
+    同步移除 `achievement_toasts`（向导自定义效果网格与 normal/fancy 档位不再含它）。
+  - `src/slim.py` 移除 `achievement_toasts` 覆盖；`src/settings_dialog.py` `_DEFAULTS` 移除该键。
+  - `src/modules.py`：从 `EFFECT_CONFIG_KEYS` 移除 `achievement_toasts`，新增
+    `RETIRED_EFFECT_KEYS = frozenset({"achievement_toasts"})` 并在 `apply_effect_module` 中过滤——
+    玩家 `data/modules` 里已安装的旧 `effect-achievement-toast` 切换开关时静默成功返回 `True`，
+    不抛「未知特效键」、不写入退役键。
+- **为什么保留 `src/achievements.py` 存储后端与业务 `.unlock()` 调用**：
+  已安装在 `<data>/features/music/entry.py` 里的音乐页 `_save_cfg` 在曲目 ≥5 首时**无 `try` 保护**地
+  执行 `from .achievements import achievements; _ach.unlock("playlist_5")`，且 `ensure_builtins`
+  不会覆盖已安装目录。若删除 `src/achievements.py`，旧音乐包在加歌/调音量保存时会直接抛
+  `ModuleNotFoundError`。因此保留该 109 行本地 JSON 管理器（不连任何 UI、不弹窗、无网络），
+  并在其 docstring 注明页面与弹窗已移除、仅为扩展包兼容保留。`i18n.py` 的 `ach.*` 键也保留
+  （中英对称，不影响 i18n 门禁，兼容任何外部脚本查询）。
+
+### 3. 顺带修掉的真 bug：退役特效键引发设置页「恒脏」误弹保存框
+- 初版从 `_DEFAULTS` 移除 `achievement_toasts` 但暂留在 `EFFECT_CONFIG_KEYS` 时，`smoke_all.py`
+  从 2 秒通过变成卡死超时。`faulthandler` 栈定位在 `settings_dialog.ask_save_dialog().exec()`：
+  `is_dirty()` 深拷贝 `self.cfg` 后跑 `_sync_ui_to_cfg(snap)`，该循环往 `snap` 塞入原 `cfg` 里没有的
+  `achievement_toasts` 键 → JSON 比对不等 → 每次离开设置页都误弹「是否保存」（真机同样会触发）。
+- 修复即上述「移出 `EFFECT_CONFIG_KEYS` + `RETIRED_EFFECT_KEYS` 忽略」方案：`_sync_ui_to_cfg`
+  完全不碰该键（旧值由深拷贝原样保留），新默认配置与含旧残留配置下 `is_dirty()` 均为 `False`。
+  已在 `test_round270` 加两条针对性断言永久钉死。
+
+### 4. 测试同步明细（逐项公开，无保留隐藏入口）
+- **新增** `tests/test_round270_achievements_remote.py`（已登记 `regress.py` `SUITES`，49 项断言全 PASS，
+  含非退役包正常安装/注册对照组、显式索引 URL 仍发请求对照组、非空索引 URL 时远程按钮出现的对照组）：
+  默认零网络返回 `[]`、退役 id 六种入口全拦截且不删磁盘旧目录、残留包 `create_page` 从不执行（不写
+  `EXECUTED` 标记文件）、设置页高级分区按钮有无、市场/向导无旧弹窗模块、旧模块切换兼容且不写退役键、
+  两种配置下 `is_dirty()` 为 `False`、音乐包兼容 `playlist_5` 正常。
+- **`tests/smoke_all.py`**：fallback 导航 `keys` 列表移除 `"achievements"`。
+- **`tests/test_features.py`**：业务断言未改；尾部 `pytest.main([__file__])`（缺 `import pytest`
+  导致恒 `NameError` 的历史假红）改为 `sys.exit(1 if FAILS else 0)`，该套件由 FAIL 转 PASS。
+- **`tests/test_settings_dirty.py`**：尾部 `pytest.main` 改为 `sys.exit(0)`，消除通过后的 `NameError` 噪音。
+- **未改动**：`tests/test_functional.py`（核心冒烟成就持久化两项）与
+  `tests/test_round217_p2_regression.py`（`src.achievements` 写盘容错三项）因保留存储后端而继续原样通过。
+
+### 5. P1-5 文档侧开源脱敏
+- 范围：所有 `git ls-files` 受控 `.md`（68 个文件全扫，含 `docs/specs/`、`round139/140` 子目录与
+  `assets/icons/`）。将第一人称对话原话转述（含「用户反馈/实测」「拍板」「主理人『…』」等句式）统一
+  改写为客观「问题现象 / 方案定稿 / 范围确认」描述；`CHANGELOG.md` 与文档中的内部协作工具署名
+  改为「本批/早期迭代/仓库侧/开发记录」等中性表述；`.trae` 内部路径引用改为中性方案说明。
+- 保留口径：所有 `round-NN` 编号、日期、技术根因与验证数据原样保留；公开外部引用（第三方作者
+  原话、官方文档引文、其他启动器公开评论、UI 文案与代码注释引文、「编辑规范」示例及审计报告对
+  问题本身的描述）按白名单保留（精确集合断言共 17 行）；`AGENTS.md` 的代码/git 分工表属工作流
+  规则（第 42 行表述已于 round-268 修正），本轮未改动。
+- `NEXT-SESSION.md`（2026-11-23 历史文件）：顶部新增醒目的「历史存档已过时，勿执行本文 git 提交、
+  旧包验证或产品决策指令」警示，注明远程索引与成就页两项决策已落定，防止后续会话照旧待办误操作。
+- `docs/quality_punchlist.md` 顶部跟踪表 `P1-5` 行状态更新为 `✅ round-270`。
+
+### 🔍 验证
+- 专项：`tests/test_round270_achievements_remote.py` 49 项全 PASS；`test_features.py`、`smoke_all.py`
+  （2.0s `SMOKE OK`）、`test_functional.py`（18/18 `FUNC OK`）、`test_settings_dirty.py`、
+  `test_round257_audit_perf.py`（21/21）、`test_round236_navigation_reorg.py`（5 passed）均通过。
+- 全量 `regress.py`：130 项 = **100 PASS / 30 FAIL / 0 SKIP**；对比上一轮基线（129 项 96 PASS /
+  33 FAIL），当前 30 个失败**全部是基线 33 个失败中的既有项子集，无新增失败**；消失的 3 项为
+  `功能扩展包（可删除）`（假红修复转绿）与波动项 `round-255`、`round-256`（本轮通过）。
+  编译、i18n（zh-CN=2234 / en-US=2234 差异 0）、文案门禁、PII 门禁（zero PII residual）、
+  默认值审计均 OK。
+- 脱敏校验：脚本对全仓 68 个受控 `.md` 扫描并断言剩余命中严格等于 17 行白名单（多一行即 exit 2），通过。
+- 真机包构建与部署核对（2026-12-23）：`build.py` 构建成功（PyInstaller exit 0，trim 裁掉 116 个非中英
+  Qt 翻译文件，产物 117.2 MB / 4103 文件），部署到 `D:\Appdata\AC_Launcher`。`AC_Launcher.exe` 由
+  6,929,687 B（2026-11-23）更新为 6,981,257 B（SHA256 与 mtime 均已更新）；用户数据零改动——
+  `launcher_config.json` 与 `data\` 下账号、实例索引、扩展注册表、模块注册表等 6 个关键文件
+  SHA256/mtime_ns/size 全部与构建前一致，`data/` 总文件数 52,570、总字节数 10,265,264,680 完全一致；
+  `_internal` 无 `.old` 残留。因 `copytree(dirs_exist_ok=True)` 不清除旧文件，已精准清理 `_internal`
+  下旧包残留的 `assets\features\achievements` 与 `assets\modules\bundle\effect-achievement-toast`
+  两个程序资源目录，核对后 `_internal\assets\features` 仅剩 `console`、`music`，`catalog.json`
+  不含 `achievement-toast`（`data/features` 用户目录原样未动）。未常驻启动 exe 以免改写用户配置或
+  驻留托盘，首次双击实测留给使用者（本文件不含 git 提交）。
+
+## round-269（2026-12-23）— 审查 P2 修复批：配置取证 / 切语言视图保持 / 直接进世界版本门 / 删除路径安全
+
+依据 `docs/audit_2026-12-22_full.md` 建议顺序推进 P2（3 → 4 → 5 → 7 → 6 等低风险项），
+并修复两处顺手发现的工程问题。
+
+- **坏配置先留取证副本（P2-3，`src/settings_dialog.py`）**：`load_config` 遇到坏 JSON、
+  非 dict 顶层结构或读取异常（补 `OSError` 捕获覆盖 `PermissionError`，避免只读/占用时
+  启动直接抛异常）时，先复制 `<配置名>.corrupt-<mtime_ns>.bak` 再回落默认值；文件名带
+  纳秒 mtime，同一损坏文件反复读取只留一份副本，之后 `save_config` 覆盖原文件也不丢
+  证据；配置文件不存在时不生成副本。`.gitignore` 新增 `launcher_config.json.corrupt-*.bak`
+  忽略规则，防止含私人配置的取证副本被误提交。
+- **版本页切语言不跳顶部（P2-4，`src/pages_browse.py`）**：`_apply_filter(preserve_view=...)`
+  与 `_render_slice(animate=...)`；`retranslate_ui` 走 `preserve_view=True`——在清空前记录
+  滚动条位置、保留已展开条数 `_visible_limit`、通过 `singleShot(0)` 恢复滚动位置，且
+  重建卡片不重播淡入；普通切标签/搜索路径行为不变。
+- **直接进世界的版本门（P2-5，`src/core/saves.py` `supports_quick_play` +
+  `src/pages_instances.py`）**：`--quickPlaySingleplayer` 为 1.20 引入；对明确解析为
+  `1.x` 且 `x < 20` 的版本，点「进入」时提示「不支持直接进入世界，将正常启动到主菜单」
+  并降级为普通启动（不带 `quick_play`）；快照号或新号段解析不出时不误拦。
+- **内容分区删除越界防护（P2-6，`src/instance_editor.py` `_delete_content`）**：原实现
+  `os.path.join(dir, name)` 遇绝对路径会丢弃根目录，`..` 还可能删到资源目录外；现在删除前
+  用 `realpath` 解析并校验目标必须是内容目录内的直接子项（前缀比较用 `normcase`，实际
+  删除保留原路径大小写），非法路径直接 `warn` 且不弹确认框；符号链接走 `os.unlink`。
+- **存档双入口区分与网格排布（P2-7，`src/i18n.py`、`src/pages_instances.py`）**：
+  - 网格入口文案「存档管理」→「世界管理」（`saves.tile` / `saves.title` 同步，英文 `Worlds`），
+    配 tooltip 说明备份/还原/回收站/直接进世界；「更多」菜单「打开存档」→「打开存档文件夹」
+    （英文 `Open Saves Folder`）并配 tooltip 说明纯目录浏览，不再与内容分区「存档」混淆。
+  - 「管理与诊断」`FlowGrid` 上限列数 `max_cols=4` → `3`：9 个入口正好排成 3×3 方阵，消除
+    最后一行只有「打开文件夹」一个孤立按钮的失衡；窄窗口仍按宽度自动降列。
+- **测试脚本自身缺陷修复（`tests/test_round200_entries.py`）**：布局此前已从 `QGridLayout`
+  改为 `FlowGrid`，旧切片锚点与 `"i // 4, i % 4"` 断言仍按旧实现检查（既存红项）；更新为
+  切 `mgmt_grid = FlowGrid` 并断言 `max_cols=3`、包含全部入口（含 `saves.tile`）。尾部原
+  `pytest.main([__file__, "-v"])` 因缺 `import pytest` 必抛 `NameError` 恒返回非零，改为按
+  实际 `fails` 计数 `sys.exit(1 if fails else 0)`。
+- **保留项说明（P2-2）**：`ui_kit.empty_state` 的 `setMinimumWidth(340)` 暂不改动——该下限
+  是 round-267 为修「中文提示被挤成 200px 窄柱」专门加入的，当前所有使用点容器宽度均大于
+  376px；移除会让窄柱问题复现。判断记录同步至 `docs/quality_punchlist.md`。
+
+### 🔍 验证
+- 顺带将 `tests/check_copy.py`、`tests/check_paths.py` 尾部错误的 `pytest.main(...)`（缺
+  `import pytest`，导致检查本体全绿也恒 exit 1）改为按真实结果退出：`check_copy` 输出
+  `ALL CHECKS PASSED`（2234 键双语对称、禁用词 0 命中、allowlist 38 条无新增无过期），
+  `check_paths` 输出 `IA 路径表最新：8 页 / 41 条 / 0 错误`，两者退出码均为 0。
+- 新增 `tests/test_round269_p2_fixes.py`（22 项断言全 PASS，已登记 `regress.py`）：
+  坏配置副本字节级一致 / 不重复生成 / 覆盖后保留 / 缺失不生成 / `PermissionError` 不崩；
+  真实 `VersionsPage` 展开到 120 条并滚动后切英文，滚动值偏差 ≤2px、条数仍 120 且卡片文本
+  已无中文（证明确实重译而非跳过重绘），普通切筛选仍回 60 条；用假对话框捕获 `on_enter`
+  实测 `_open_saves_dialog`：1.19.4 弹提示且不带 `quick_play`、1.20.1 带 `quick_play`；
+  真实 `QListWidget` 驱动 `_delete_content` 验证正常删除与三类越界拦截；真实 `FlowGrid`
+  渲染后按按钮 `geometry()` 统计宽窗口 `3×3`、窄窗口降列；`accent` / `danger` 禁用按钮
+  直接 `grab()` 读像素背景色与可用态色差 >80。
+- 改动说明见 `docs/quality_punchlist.md`「2026-12-22 全方位审查修复跟踪」表。
+
+## round-268（2026-12-23）— 存档层加固与 GBK 子进程解码收尾（审查 P1-1/2/3/4 与 P2-1）
+
+接续上午已起草但未登记回归、未验证的存档改动，补齐设计 vs 实际运行间的多处缺口。
+
+- **运行态护栏完整且「看得见锁定」（P1-1，`src/saves_dialog.py`、`src/theme.py`）**：
+  - 游戏运行中（`_game_procs` 含本实例 id）锁定「进入游戏 / 还原 / 删除 / 最近删除」并显示
+    警告条（文案与按钮名「进入游戏」一致），同时保留「备份 / 刷新 / 打开目录」可用；
+    实例未运行时互不干扰。此前运行中点「进入游戏」会先关闭对话框再被主窗拒启，表现为
+    「对话框关了游戏没起来」，现已禁用并在 `enter_world` 入口二次拦截。
+  - 主窗口查找除 `parent()` 链外增加 `QApplication.topLevelWidgets()` 兜底；对话框打开
+    期间每 1.5s 轻量轮询一次锁定状态（只更新按钮 enabled 不重建列表），游戏启动/退出自动
+    上锁与解锁。构造函数末尾立即应用一次护栏，不等异步列表返回。
+  - **全局样式缺陷一并修复**：`theme.py` 原只有 `QPushButton:disabled` 与
+    `QPushButton[cls="play"]:disabled`，属性选择器 `[cls="accent"]` / `[cls="danger"]`
+    权重高于裸 `:disabled`（连 `:hover` 都可能触发），导致禁用按钮仍是亮紫底/红框——
+    截图目检发现「警告条说已锁，按钮却亮着」。补齐 `QPushButton[cls="accent"]:disabled`
+    与 `[cls="danger"]:disabled`（灰底灰字，置于 `:hover`/`:pressed` 之后），全启动器受益。
+- **还原临时目录移出 `saves/`，历史残骸「救回不抹数据」（P1-2，`src/core/saves.py`、
+  `src/core/world_map.py`）**：
+  - 还原解压与旧目录暂存移到 `<game>/backups/.restore/`（同 `game_dir` 下 `os.replace` 同卷
+    原子换位）；`tmp` 目录名加随机后缀防两个并发任务共用固定 `folder+".tmp"` 互相 `rmtree`。
+    换位第二步失败回滚 `old→world_dir` 并清理 `tmp`，抛 `SaveError`。
+  - `world_map.is_restore_artifact` 用精确正则识别 `*.ac_restore_tmp` 与
+    `*.ac_old_YYYYMMDD-HHMMSS`，`is_internal_entry` 统一排除点开头与还原残骸——比
+    粗匹配 `".ac_" in name` 更准，不会把玩家自建的 `My.ac_old_notes` 目录误藏或误删。
+  - `cleanup_stale_artifacts`：`.tmp` 残骸物理清理；**`.old` 目录绝不直接 `rmtree`**——
+    若原位 `saves/<原名>` 已不存在（换位中途崩溃，真世界被挪走）则搬回原位**救回**，原位
+    已有世界则移入 `backups/deleted/` 软删保留；`backups/.restore/` 下的条目需超龄 1 小时
+    才处理以避开进行中的任务；`game_dir` 为空时直接返回 0。
+- **世界「最近删除」闭环（P1-3）**：`trash_world` 软删到 `backups/deleted/`；页头新增
+  「最近删除」按钮弹出恢复菜单：顶部引导行（点击即恢复、同名不覆盖）+ 菜单项带恢复图标，
+  显示 `level.dat` 的 `LevelName`（玩家在游戏里认的名字）与移入时间。`list_deleted` 新增
+  `with_size` 参数，菜单调用 `with_size=False` 跳过 `dir_size` 遍历，避免几十个已删大世界
+  在主线程卡界面；`restore_deleted` 校验目标位于回收目录内（拒绝目录根与外部路径），同名
+  冲突加 `-restored-` 后缀；比较路径用 `normcase`，实际搬运用原始大小写路径避免目录名被
+  转成全小写。运行中菜单禁用（页面警告条说明，不用 toast 以免无主窗浮层时退化为模态弹窗）。
+- **子进程 GBK 解码全链补强（P1-4）**：`easytier.py` 的 `easytier-cli` / `ipconfig`、
+  `launch.py` 的 `run_pre_launch_cmd` 补 `errors="replace"`；本轮补漏三处同源隐患：
+  - `launch.py` `launch_process` 读游戏日志的 `Popen(text=True)`：缺 `errors` 时日志混入
+    GBK 字节会使 `_drain` 读取线程抛异常退出，64KB 管道缓冲写满后游戏卡死；已补
+    `errors="replace"`。
+  - `core/mirror.py` `run_cancellable`：当 `text`/`encoding` 开启时 `setdefault("errors",
+    "replace")`，避免安装器中文输出导致读取异常或静默拿到空 `stdout`。
+  - `regress.py` 读取测试子进程输出同样补 `errors="replace"`。
+  - 环境核查说明：本机 `ipconfig` 输出为纯 ASCII 英文（0 个非 ASCII 字节），审查时见到的
+    `0xd3` 解码报错栈来自宿主 Shell 包装进程而非启动器自身 `ipconfig`；但中文 Windows 下
+    `ipconfig` 与 `easytier-cli` 确为 GBK 输出，故全部保留防御并用模拟 GBK 字节确定性测试。
+- **worker 生命周期与并发（P2-1）**：`_start_worker` 统一登记到 `self._workers` 列表；列表
+  加载用独立 `_reload_worker` 判重，备份/还原进行中点「刷新」不再静默失效；行按钮回调经
+  `shiboken6.isValid` 校验后再触碰控件；重写 `done()` 置 `_closing` 标记，对话框关闭后迟到
+  完成的 worker 不再写已关闭 UI（`finished` 连的是闭包函数，默认不会因 dialog 销毁而断开）；
+  `_busy_paths` 跟踪正在备份/还原的世界路径，刷新列表重建按钮后也不会对同一世界重入并发。
+- **文案与注释卫生（P2-8）**：`saves.*` / `instances.open_saves*` 中英文案同步更新，新增
+  `saves.deleted_item_nosize` / `saves.deleted_hint` / `saves.tile_tip` /
+  `instances.open_saves_tip` / `saves.quick_play_unsupported` / `inst.content_invalid_path`
+  双语键；`theme.py` 注释移除内部工具名、`easytier.py` 下载源列表补公共 GitHub 加速镜像
+  说明注释、`AGENTS.md:42` 措辞改「既定的 AC 设计基调」。
+- **未并入本批**：`P1-5` 存量历史文档对话转述脱敏（约 108 处 + `CHANGELOG.md` 历史条目）按
+  审查建议留作单独批次处理，本批只保证新增文案与源码注释干净并清理 `theme.py`、`AGENTS.md`
+  两处点名残留。
+
+### 🔍 验证
+- 新增 `tests/test_round268_saves_hardening.py`（46 项断言全 PASS，已登记 `regress.py`）：
+  - 护栏：构造即锁、真实异步加载 5 个世界后按钮态正确、二次拦截不动磁盘不起 worker、
+    模拟退出/再启动后轮询自动解锁/重锁、其他实例运行不误锁、无 parent 时顶层窗口兜底。
+  - 生命周期：慢备份进行中刷新立即启动、旧行被清后回调无 `RuntimeError`；对话框 `accept`
+    后慢备份完成不再弹 toast 或重建列表。
+  - 残骸与回收站：`.ac_old` 原位空缺救回、同名移入软删且字节完整、`My.ac_old_notes` 不受影响、
+    换位失败回滚原世界完整、菜单路径不调用 `dir_size`（monkeypatch `dir_size` 抛错验证）、
+    越界恢复拒绝、LevelName 展示与目录名恢复分离。
+  - GBK（先自检判据再测修复）：同一段 GBK 字节子进程在坏写法（`text=True` 无 `errors`）下
+    触发 `threading.excepthook` 捕获 `UnicodeDecodeError` 且 `stdout` 为空（`None`），证明
+    判据可失败；随后用「拦截子进程命令替换为 GBK 脚本并透传原 `errors` 参数」跑通 `_probe_ip`
+    两个分支（零线程异常、两分支 `stdout` 均非空），并实测 `run_pre_launch_cmd`、
+    `run_cancellable` 与 `launch_process` 管道模式消费 400KB GBK 字节（远超 64KB 管道缓冲）
+    正常退出无卡死。测试脚本结尾统一 `os._exit` 避免既存离屏 teardown 干扰退出码。
+- 相关回归：`test_round267_saves.py`（44 项）、`test_round200_entries.py` 单跑均通过。
+- 全量门禁（与 round-269 合并运行 `python regress.py`，共 129 项）：**通过 96 / 失败 33 /
+  跳过 0**。相对 12-10 round-267 的 126 项 92/34 基线：净修绿 3 个既有红项（`文案门禁`、
+  `IA 路径表`——原尾部 `pytest.main` 缺 `import pytest` 假红，改为按真实检查结果退出；
+  `test_round200_entries.py` 同步断言后补登入 `SUITES`），新增 round-268、round-269 两项
+  全 PASS。名单差异仅 `round-255`（流光微基准 11.1~15.4µs 抖动在 15µs 阈值上下）与
+  `round-256`（时序敏感，全量后单跑 3/3 PASS）两项既有波动项；无新增真实失败。
 
 ## round-267 存档层（2026-12-10）— 功能/美术横向审查第 4 批 A
 
@@ -87,7 +326,7 @@
 
 GPL-3.0 开源前的注释清理，**36 文件 / 58 处替换**，只动注释、docstring 与一次性脚本路径，不改任何业务逻辑：
 
-- **对话转述**：把约 40 处「用户反馈/实测/拍板「…」」改写成中性症状描述（"症状：…"/"表现为…"），保留修复原因。技术性注释（"按用户设置""提示用户""拿不到用户名跳过"）原样保留。
+- **对话转述**：把约 40 处第一人称对话式归因与原话改写成中性症状描述（"症状：…"/"表现为…"），保留修复原因。技术性注释（"按用户设置""提示用户""拿不到用户名跳过"）原样保留。
 - **本机痕迹**：`docs/quality_punchlist.md` 去掉互斥锁文件里写死的 PID/主机名/UUID；`_restore_builtin_features.py` 把硬编码 `d:/Claw/mc_launcher` 换成 `os.path.dirname(__file__)`（行为等价，脚本挪位置也能跑）。
 - **保留**：`round-NN` 迭代号（跟着"为什么这么改"）与作者署名 `Mists-Star / 雾星`（正常开源署名）。
 
@@ -520,7 +759,7 @@ ALL CHECKS PASSED。相邻批次 1/2/3/round-261 全过。全量 regress
 
 ## round-254（2026-11-25）— 动画系统生命周期：用几次后「全失效」的根因
 
-用户反馈「effect 块经常动画失效」。探针实测**效果函数本身没坏**（round-202/238
+现象：effect 块动画经常失效。探针定位确认**效果函数本身没坏**（round-202/238
 回归全绿），真正的问题是失效对象残留 + 开关在错误的时机判定：
 
 ### P0：流光卡对象泄漏 → 主表空转、后续卡片不复活
@@ -573,7 +812,7 @@ ALL CHECKS PASSED。相邻批次 1/2/3/round-261 全过。全量 regress
 * `store_detail._rebuild_rows` 的 `takeAt`：`hide()` 后 `insertWidget` 复用行缓存，
   与 round-256 那种「掏空布局却不删」的泄漏是两回事。
 
-### 待办（P1/P2，本次未动，需用户拍板）
+### 待办（P1/P2，本次未动，待产品决策）
 * `login_dialog._teardown_workers` 等 5 处 GUI 线程 `QThread.wait(1500~6000)`，
   关窗/取消时最坏冻结 12s —— 需改成信号驱动延迟销毁（涉及登录流程回归风险）。
 * `schematic_dialog` 拖动滑块时百万格循环 + 逐格 `QColor`；`mod_list.reload`
@@ -641,7 +880,7 @@ round-257 21/21 全过；regress 74 通过 / 34 历史噪音；smoke 17/17；PII
 
 ## round-256（2026-11-29）— 版本库「选远古却叫加载更多」+ 切页重叠
 
-用户实测两处：点「远古」标签页面空却提示「加载更多（还有 807 个）」；
+运行验证发现两处问题：点「远古」标签页面空却提示「加载更多（还有 807 个）」；
 点加载后切页卡片重叠、数量与「全部」不符。离屏探针逐条复现：
 
 ### P0 ①：加载更多掏空布局却不删卡片 → 切页重叠
@@ -733,7 +972,7 @@ advanced/java），修 2 个真显示问题：
 用户要求「扩大范围，细分查显示问题、文案问题、逻辑与功能分化、对外显示、
 功能细节」。四路并行审计，核实后修掉 4 个：
 
-### P0 补全按钮 NameError（功能细节，实证用户反馈的"补全没用"）
+### P0 补全按钮 NameError（功能细节，对应"补全没用"现象）
 * 上一轮我在 `instance_editor._repair_files` 加了 `cfg = load_config()`，
   但该文件顶部没导入 → 点补全抛 `NameError`，被 Qt 事件循环吞掉，
   玩家只看到"正在校验…"然后没反应。pyflakes 全量扫 undefined name 抓出。
@@ -832,7 +1071,7 @@ advanced/java），修 2 个真显示问题：
 ### 子进程闪终端
 * mll 的 `_SubprocessShim` 只装在 4 个 `mod_loader._*` 模块，顶层
   `fabric/forge/quilt` 与 `java_utils`（Java 版本探测）、`runtime`（chmod）
-  漏装 → 这些路径弹黑色 cmd 窗口（用户实测导入/启动/补全都闪）。
+  漏装 → 这些路径弹黑色 cmd 窗口（导入/启动/补全均出现闪窗）。
   patch 列表补全，Windows 下 `run_cancellable` 强制 `CREATE_NO_WINDOW`。
   验证 `_probe_subprocess_hidden.py` ALL PASS。
 
@@ -852,7 +1091,7 @@ advanced/java），修 2 个真显示问题：
 
 ## round-246（2026-11-22 夜）— 整合包 UI 接线漏传 + 进度条不动
 
-用户实测仍「看不到模组数量、识别不到加载器、进度不涨」——round-245 修了解析
+运行中仍出现「看不到模组数量、识别不到加载器、进度不涨」——round-245 修了解析
 函数本身，但**UI 调用点没跟着改**，属于"改了实现没改接线"的典型。
 
 * **P0 检测不到**：`_show_mrpack_dialog`（`pages_instances.py:2971`）和
@@ -878,7 +1117,7 @@ advanced/java），修 2 个真显示问题：
   `{name, summary, versionId, formatVersion, minecraftVersion, optionalFiles}`——
   既没有 `dependencies` 也没有 `files`。`_parse_mrpack_info` 却按
   `dependencies` 是 list-of-dict 遍历 → mc_version 恒空、loader 恒 vanilla、
-  mods 恒 0（用户实测「版本/加载器/所有东西都检测不到」）。
+  mods 恒 0（表现为「版本/加载器均检测不到」）。
 * loader/loader_version 只在 `modrinth.index.json` 的 `dependencies`（**dict**）
   里，需另从 zip 读。修后 Forge/Fabric/原版三种都解析正确。
 * `_MrpackDialog._done` 把 `install_mrpack` 返回的 launch version id 当
@@ -956,7 +1195,7 @@ advanced/java），修 2 个真显示问题：
 
 > 一天里连做的一批：先修「实例页看不见版本 / 扫描扫不出东西 / 自定义图标不生效」，
 > 再修「换肤卡、切页没动画」，顺手把成就页从"裸进度条"重做成进度卡；
-> 最后按用户拍板恢复「随包内置功能扩展」（控制台/成就/音乐不再只靠远程索引）。
+> 最后确定恢复「随包内置功能扩展」（控制台/成就/音乐不再只靠远程索引）。
 > 每条都带实测数据；验证脚本在仓库根 `_probe_*.py`（pano / switch_cycle /
 > flow_check / detail_geom / inst_icons / scan_panel / retheme_veil /
 > page_fade / ach_page / builtin_features / modules_ui）。
@@ -1076,7 +1315,7 @@ advanced/java），修 2 个真显示问题：
   「主程序**不再内置任何扩展包**」一致，但后果是：新装机器没有这三个页面，
   且玩家在「功能扩展包」里删掉后**无法恢复**（`data/features/` 被 gitignore，
   不进版本库）。本轮已把 `assets/features/` 从 git 恢复（未改任何代码逻辑），
-  是"随包内置 + 可恢复"还是"完全走远程索引"需要拍板。
+  是"随包内置 + 可恢复"还是"完全走远程索引"需要决策。
 
 ## round-235（2026-11-16）— 百宝箱可选目标实例
 
@@ -1113,7 +1352,7 @@ advanced/java），修 2 个真显示问题：
 
 ## round-233（2026-11-16）— 百宝箱可达性、地图默认落点、设置页左栏背景板
 
-### 修复（用户实测三连反馈）
+### 修复（三项集中问题修复）
 * **侧栏点「百宝箱」完全没反应**：`_on_nav` 里有一份手写索引表只到
   `settings:6`，`toolbox` 落进 "dialog-only" 分支——高亮被弹回上一页、
   什么也不打开。补 `toolbox:7` 并加进 `_PAGE_KEYS`。同时把 `_switch_stack`
@@ -1147,7 +1386,7 @@ advanced/java），修 2 个真显示问题：
 
 ## round-231（2026-11-16）— 存档地图适配 MC 26.3 与「只搬了区块」的世界
 
-### 修复（用户实测存档 `the_shooting_star` 触发）
+### 修复（存档 `the_shooting_star` 触发的缺陷）
 * `core/world_map.py` **高度图上限写死 255**：1.18+ 世界高度 -64..319、
   正确解包范围 0..384，整张高度图被当成无效数据丢弃 → 所有 region 画成
   全透明。上限改 384，并加 `min >= 0` 校验挡住错误解包（456）。
@@ -1293,7 +1532,7 @@ advanced/java），修 2 个真显示问题：
 ### 注释清理
 - 对 `src/` 全部 116 个模块做了注释 / docstring 专项审计（tokenize + ast，
   排除字符串字面量）：清理 **126 处**对人的指代与开发过程叙述
-  （「用户拍板」「用户原话」「主理人」「按要求」「用户诉求原话」等），
+  （对话式决策归因、当事人原话引用、角色昵称、「按要求」等口头转述句式），
   保留全部技术因果、版本号与 `round-NNN` 迭代标记。审计清单留在
   `_scratch/_audit_comments_report.md`（不入库）。强模式残留 1 处，
   是「提示用户网络较慢」这类正常产品行为描述。
@@ -1602,7 +1841,7 @@ Qt 属性、`done()` 仍在；`smoke_all.py` 17/17。
 
 ## round-220（2026-11-08）— 资源中心装 FTB Ultimine 缺 FTB Library → 启动崩退出码 1
 
-> 主理人反馈：装 FTB Ultimine（及其「移植修复版」Ultimine Unchained）后启动直接
+> 现象：安装 FTB Ultimine（及其「移植修复版」Ultimine Unchained）后启动直接
 > 崩退出码 1；日志里是旧版 FTB Library 前置 + 旧版 Ultimine 不兼容。
 
 - **根因**：资源中心的依赖递归解析**只有 Modrinth 通道**做了；CurseForge 通道
@@ -1631,7 +1870,7 @@ Qt 属性、`done()` 仍在；`smoke_all.py` 17/17。
 
 ## round-219（2026-11-08）— 崩溃分析「一键修复」点了没反应
 
-> 主理人实机反馈（实例 26.3）：点「一键修复」没有任何反应。
+> 实机现象（实例 26.3）：点「一键修复」没有任何反应。
 
 - **根因**：按钮可用性写死了 `("mod_dep_missing", "java_version", "out_of_memory")`
   三个 kind，**漏了 `loader_mismatch`** —— 而它在规则表 `_RULES` 里明明标着
@@ -1654,7 +1893,7 @@ Qt 属性、`done()` 仍在；`smoke_all.py` 17/17。
 - **回归**：`tests/test_round219_repair_button.py` **14 项**（按钮可用性、点击后
   可见反馈、手动清单内容），已登记 `regress.py`。
 
-## round-218（2026-11-08）— 主理人实机反馈三条：长名溢出 / 崩溃面板空白 / 搜不到 mod
+## round-218（2026-11-08）— 实机问题三条：长名溢出 / 崩溃面板空白 / 搜不到 mod
 
 > 三条都是**真机实测**反馈，本轮逐条复现到根因并修掉，每条都有可证伪判据。
 
@@ -1667,7 +1906,7 @@ Qt 属性、`done()` 仍在；`smoke_all.py` 17/17。
   `minimumSizeHint().width()` 恒 0、文本按**控件实际宽度** `elidedText`，
   全文留在 tooltip。卡片标题 / 描述 / meta 行全部改用它；
   详情页标题改成 `Ignored` + tooltip（`wordWrap` 对无空格长串无效）。
-  结果区滚动条策略改 `ScrollBarAlwaysOff`（主理人明确不要底部滑块）。
+  结果区滚动条策略改 `ScrollBarAlwaysOff`（明确不使用底部滑块）。
 - **判据**：窗口 1400 / 1100 / 900 三档下，`horizontalScrollBar().maximum()==0`、
   内容最小宽度 ≤ 视口、右栏右边界不越页；对照的普通 QLabel 最小宽度 4356 px。
 
@@ -1690,7 +1929,7 @@ Qt 属性、`done()` 仍在；`smoke_all.py` 17/17。
   （实测 `versions:26.` → 400）。版本下拉是**可编辑**的，玩家手输半个版本号
   就会让**整个搜索请求失败** → 一个结果都没有。
 - **根因 B（版本选不到）**：版本下拉是一张**写死的 12 条**静态表（抄自 Prism，
-  最新只到 1.21.11），而主理人的实例是 **MC 26.3** → 压根不在表里。
+  最新只到 1.21.11），而目标实例是 **MC 26.3** → 压根不在表里。
 - **修法**：
   - 新增 `net_api.normalize_mc_version()`：版本号形态校验（`^\d+(\.\d+){0,2}(-后缀)?$`），
     不合法一律当作「不过滤」——宁可多给结果，也不给空白页。
@@ -1709,7 +1948,7 @@ Qt 属性、`done()` 仍在；`smoke_all.py` 17/17。
 
 ## round-217（2026-11-08）— §19.3 P2 长尾 13 条清完
 
-> 主理人「可以」= 把 P2 那批小尾巴扫掉。没有一条是「新功能」，全是
+> 范围确认：把 P2 那批小尾巴扫掉。没有一条是「新功能」，全是
 > **该做的没做到位**：删错文件、坏文件判成功、状态误报、写盘半截、
 > 对象泄漏、功能没接线。
 
@@ -1737,7 +1976,7 @@ Qt 属性、`done()` 仍在；`smoke_all.py` 17/17。
 
 ## round-216（2026-11-08）— 清掉最后 8 条 P1：磁盘边界 / 生命周期 / 缓存预算
 
-> 主理人「随便你，做完所有的」= 把 §19.2 里剩下的 P1 全清。共同点：
+> 范围确认：把 §19.2 里剩下的 P1 全清。共同点：
 > **都不是崩溃，而是「静默做错事」——写错目录、复制 N 份、放错歌、扫不完、
 > 缓存无限长、解压把内存打爆、关窗就断线、装完 Java 看不见。**
 
@@ -1760,7 +1999,7 @@ Qt 属性、`done()` 仍在；`smoke_all.py` 17/17。
 
 ## round-215（2026-11-08）— `aclive` 鉴权 + 联机密钥
 
-> 主理人「可以」= 按建议把两条安全面一起处理。共同点：**默认不可见，但一旦
+> 范围确认：按建议把两条安全面一起处理。共同点：**默认不可见，但一旦
 > 触发就是「别人能操作你的启动器 / 拿到你的网络口令」**。
 
 **`aclive` 控制口鉴权（P1）**
@@ -1793,7 +2032,7 @@ Qt 属性、`done()` 仍在；`smoke_all.py` 17/17。
 
 ## round-214（2026-11-08）— 地图链三条 P1
 
-> 主理人「行」= 按上一轮建议修地图链。共同点：**不崩，但静默给玩家错东西**。
+> 范围确认：按上一轮建议修地图链。共同点：**不崩，但静默给玩家错东西**。
 
 | 位置 | 问题 | 修法 | 判据 |
 |---|---|---|---|
@@ -1811,7 +2050,7 @@ Qt 属性、`done()` 仍在；`smoke_all.py` 17/17。
 
 ## round-213（2026-11-08）— 修 3 条安全/资源 P0·P1
 
-> 主理人「随便你，开吧」。按「能离线验证的先做」排序：壁纸泄漏 → authlib 旁路 →
+> 执行方式已授权，按「能离线验证的先做」排序：壁纸泄漏 → authlib 旁路 →
 > EasyTier 信任根。每一条都先复现、改完再复验。
 
 **P0 · EasyTier 下载可执行文件零校验**
@@ -1860,7 +2099,7 @@ Qt 属性、`done()` 仍在；`smoke_all.py` 17/17。
 
 ## round-212（2026-11-08）— 补审「从没被碰过」的 40 个文件，修 4 条
 
-> 主理人问「确定整个启动器全部东西审查完了？」→ 机器核算：114 个 .py / 70,609 行里
+> 针对「全库是否已审完」的疑问，做机器核算：114 个 .py / 70,609 行里
 > **28 个 / 8,137 行从未进过审查记录**、**23 个模块从未被任何测试引用**。
 > 分 5 组只读审查（账号皮肤联机 / 扫描模块 / 地图投影 / 视觉窗口 / 调试通道与下载），
 > 关键结论逐条亲自复现后登记到 `docs/quality_punchlist.md` §十九。
@@ -1893,10 +2132,10 @@ sha256 `f084da12…` 与产物一致、`data/` 保留；离屏冒烟 9s 存活�
 
 ## round-211（2026-11-08）— 整体设计比对 + 第 3/5/6 批一起返工
 
-> 主理人：「先 c/p，然后整体设计比对一下，一起干了」。
+> 推进顺序：先完成现有修复收尾（c/p 批次），再做整体设计比对并一并实施。
 > 先推 `56452d2`（round-210），再产出 `docs/specs/round-211-design-alignment/spec.md`
 > （8 域对照矩阵 + 结构性差距 Top5 + 故意的 1% + 上游自己的 6 个坑），
-> 然后按 §16.7 剩余批次动手。**产品语义决策项没替主理人拍板**（见文末）。
+> 然后按 §16.7 剩余批次动手。**产品语义决策项未擅自决定**（见文末）。
 
 **批 3 · 资源中心（6 项）**
 
@@ -1937,7 +2176,7 @@ sha256 `f084da12…` 与产物一致、`data/` 保留；离屏冒烟 9s 存活�
 | `src/onboarding.py:774` | 教程「跳过」先落盘（`_save_step` + `_commit_appearance` + 显式 `save_config`），**写盘成功才** `mark_onboarding_done`；失败保留下次重来 |
 | `tests/test_round211_regression.py` | 新增 37 项行为回归并登记 `regress.py` |
 
-**明确没做（不替主理人拍板 / 风险过高）**
+**明确没做（待产品决策 / 风险过高）**
 
 - 结构性差距 Top5（每源一实现的 `StoreSource` 接口、统一导航返回栈、缓存收口、
   实例资源对象、依赖三态模型）：属架构改造，见规格 §2 的切口，本轮不动。
@@ -1952,7 +2191,7 @@ sha256 `f084da12…` 与产物一致、`data/` 保留；离屏冒烟 9s 存活�
 
 ## round-210（2026-11-08）— 全启动器审查 §十六 的 7 条 P0 返工
 
-> 主理人「行」= 按 §16.7 顺序开工。本轮**只做第 1、2 批 P0 + 第 4 批的行为断言**，
+> 已确认按 §16.7 顺序开工。本轮**只做第 1、2 批 P0 + 第 4 批的行为断言**，
 > 资源中心分页 / SWR、隐私文案、历史 P0 仍未动（见 `docs/quality_punchlist.md` §17）。
 > 先补可证伪判据再改代码：`tests/test_round210_p0_regression.py` 46 项全绿。
 
@@ -1989,7 +2228,7 @@ sha256 `f084da12…` 与产物一致、`data/` 保留；离屏冒烟 9s 存活�
 
 ## round-209（2026-11-08）— 修复「一部分 mod 搜不到（FTB 系列）」
 
-> 主理人真机反馈：资源中心整页重做后，FTB 系列搜不到。
+> 实机现象：资源中心整页重做后，FTB 系列搜不到。
 > **结论：不是网速、不是源挂了（所有请求 HTTP 200），是默认搜索被静默收窄了。**
 
 **联网 A/B 证据**（`_scratch/upstream/diag_ftb*.log`，同一 MCIM 镜像、同一关键词，
@@ -2011,7 +2250,7 @@ MC 版本 / 加载器下推服务端；`StoreFilterPanel.set_target()` 还用
 `setCurrentText(v)` 把实例版本填进可见下拉框，`get_filter()` 又把这段「提示」
 当成真实筛选。而上游 `prism:ModFilterWidget.ui:198-224`、`pclce:PageComp.xaml:33-106`
 的版本 / 加载器**全是玩家显式选的**，从没有「按当前实例偷偷收窄」这回事。
-另外主理人最早要求的「随版本加载器变化」指的是**详情页推荐版本**，不是搜索列表范围。
+另外早期提出的「随版本加载器变化」指的是**详情页推荐版本**，不是搜索列表范围。
 
 - 修：`_collect_filters()` 只取侧栏显式值；`set_target()` 改成 editable combo 的
   `setPlaceholderText(v)`（看得见提示，不进 `currentText()`、不进请求）。
@@ -2044,7 +2283,7 @@ MC 版本 / 加载器下推服务端；`StoreFilterPanel.set_target()` 还用
 
 ### round-209 追加（同日）— 「mod 一键修复没用 / 修补无反馈」二次修复
 
-> 主理人接着报「mod 一键修复按钮没有用，而且修复无反馈」。
+> 后续又复现：mod 一键修复按钮点击无反应，且修复过程无反馈。
 > 不猜是哪个按钮，把**三条入口全部离屏复现**（拦截所有模态框，测玩家实际能
 > 看见什么；探针先用 `isHidden()` 校正过，避免顶层窗口未 show 造成假阴性）。
 
@@ -2083,11 +2322,11 @@ MC 版本 / 加载器下推服务端；`StoreFilterPanel.set_target()` 还用
 - 产物内嵌归档 TOC 中检出 `fix_feedback` / `store_search` / `store_filter`，
   确认本轮新增模块确实进了 exe，不是旧 PYZ 缓存。
 - 备份：`D:\Appdata\AC_Launcher_prev_20261108_110908`（历史备份已累积 3 份，
-  每份约 2.2 GB，需要清理时由主理人自行决定，AI 不代删）。
+  每份约 2.2 GB，需要清理时由项目负责人自行决定，程序不代为删除）。
 
 ## round-208（2026-11-08）— 阶段二：整套对齐落地（数据层 + 整页重做 + IA 护栏）
 
-**执行拍板**：真页码器（PCL-CE）/ 详情保留 `_stack` 整页切换 / 默认「全部」双源不变
+**方案定稿**：真页码器（PCL-CE）/ 详情保留 `_stack` 整页切换 / 默认「全部」双源不变
 → 骨架是**两栏** `QSplitter`（筛选侧栏 + 结果区），不是 Prism 三栏。
 
 **数据层（独立新模块，不动 round-206/207 已验证的 `net_api.py`）**
@@ -2155,9 +2394,9 @@ IA `--check` 全过。离屏冒烟：两栏 `count()==2`、40 张卡、翻到第
   进程退出且无残留。`taskkill /PID` 优雅关闭后进程因「最小化到托盘」仍在，
   回退 `/F /T` 结束；不含新崩溃。
 
-## round-208（2026-11-07）— 阶段一：资源中心「99% 代码级对齐」对照规格（待拍板）
+## round-208（2026-11-07）— 阶段一：资源中心「99% 代码级对齐」对照规格（待方案确认）
 
-**主理人要求**：「直接仿照其他启动器学一遍」+「注意是 99% 的代码参考学习」
+**对齐要求**：参考主流启动器整体结构（约 99% 代码级参考学习）
 → 不凭截图/印象设计，直读上游源码，形成每条都带 `repo:path:line` 与代码片段的可追溯规格。
 
 **实读上游**（57 个源码文件快照存 `_scratch/upstream/src/`，已 ignore，不入库）
@@ -2174,10 +2413,10 @@ IA `--check` 全过。离屏冒烟：两栏 `count()==2`、40 张卡、翻到第
 
 **交付**：`docs/specs/round-208-store-alignment/spec.md`（435 行）——
 12 条逐行对照规格、11 项现状差距（`file:line` 精度）、16 条回归断言。
-**同日主理人已拍板**：真页码器（PCL-CE）/ 详情保留整页切换 / 默认「全部」双源不变；
-骨架因此定为「筛选侧栏 + 结果区」两栏，规格已按拍板修订。
+**同日方案已确认**：真页码器（PCL-CE）/ 详情保留整页切换 / 默认「全部」双源不变；
+骨架因此定为「筛选侧栏 + 结果区」两栏，规格已按确认结果修订。
 
-**阶段一不改源码**（阶段二按拍板结果实施）；合规上只复刻行为/参数/IA，
+**阶段一不改源码**（阶段二按确认结果实施）；合规上只复刻行为/参数/IA，
 不复制 GPL / 自定义许可的源码文本。P2 外部授权项（官方 CF key、国内聚合 API）不动。
 
 ## round-207（2026-11-07）— 资源中心「秒获取」：服务端排序 + 按源渐进渲染
@@ -2218,7 +2457,7 @@ CF 首屏并发拉 3×50 页 + slug 探测共 4 个请求、拉 150 条回本地
   首屏「有结果」从 ≥3.1s（旧实现最坏顶满 8s）降到约 1.2–1.4s，且由**先到的源**
   决定，不再由最慢的源决定。
 
-**下一步**：主理人要求照主流启动器系统对齐一遍，清单见
+**下一步**：按主流启动器结构做系统对齐，清单见
 `docs/quality_punchlist.md` §十四（round-208）。本轮只做搜索链路，未动版式。
 
 ## round-206（2026-11-07）— P0 两条假死修复 + 占位页不漏英文裸键
@@ -2258,8 +2497,8 @@ CF 首屏并发拉 3×50 页 + slug 探测共 4 个请求、拉 150 条回本地
 
 ## round-205（2026-11-07）— 资源中心四件套（搜索 / 版本列表 / 翻译 / 百科）
 
-> 用户反馈：「搜索 mod 速度慢」「出 mod 版本选择卡顿灾难」「翻译半天没动静」
-> 「MC 百科基本上没有用（很多查不到）」「mod 版本建议设计很奇怪」。
+> 问题现象：搜索 mod 速度慢；弹出 mod 版本选择时卡顿严重；翻译长时间无响应；
+> MC 百科命中率低（很多查不到）；mod 版本列表设计不合理。
 
 ### 修复
 
@@ -2342,8 +2581,8 @@ CF 首屏并发拉 3×50 页 + slug 探测共 4 个请求、拉 150 条回本地
 
 ## round-203（2026-11-07）— 启动不关壁纸 + 下载解耦（单飞 / 线程局部镜像）
 
-> 用户反馈：「启动游戏会关闭背景壁纸和全景图」「排查为什么总是会有多个下载
-> 占用，是不是功能没解耦一起运行相撞」。
+> 问题现象：启动游戏会关闭背景壁纸和全景图；同时存在多个下载占用，疑似
+> 功能未解耦导致并发任务互相干扰。
 
 ### 修复
 
@@ -2381,7 +2620,7 @@ CF 首屏并发拉 3×50 页 + slug 探测共 4 个请求、拉 150 条回本地
 
 ## round-202（2026-11-07）— 切页/降载后动画自动恢复
 
-> 用户反馈「切换其他页面后可能导致所有页面动画失效」。根因不是动画被关掉，
+> 问题现象：切换其他页面后可能导致所有页面动画失效。根因不是动画被关掉，
 > 而是恢复路径分散：主表只在部分开关分支里重启，卡片登记又受
 > `MOTION_REDUCED` / `GAME_RUNNING` 影响。任一分支漏掉，表现都是「所有卡片
 > 动画死掉，直到再切一次页」。
@@ -2419,7 +2658,7 @@ CF 首屏并发拉 3×50 页 + slug 探测共 4 个请求、拉 150 条回本地
 
 ## round-201（2026-11-07）— mod id 与项目 slug 别名（cloth-config2）
 
-> 用户反馈「clothconfig2 是什么？找不到 mod 依赖」。根因是两套命名体系被当成
+> 问题现象：提示找不到 mod 依赖 clothconfig2、含义不明。根因是两套命名体系被当成
 > 同一个 key：Fabric 生态里 `cloth-config2` 是 **mod id**，而 Modrinth 的项目
 > **slug** 是 `cloth-config`。按依赖 id 直接查项目 → 查不到 → 误报「缺失依赖 /
 > 找不到项目」。
@@ -2449,7 +2688,7 @@ CF 首屏并发拉 3×50 页 + slug 探测共 4 个请求、拉 150 条回本地
 
 ## round-200（2026-11-07）— 实例页入口重构（诊断一级可见）
 
-> 用户反馈「部分功能藏太深了，换入口」。实例详情页此前只放高频四钮，
+> 问题现象：部分实例功能入口层级过深、难以找到。实例详情页此前只放高频四钮，
 > 体检 / 崩溃分析埋在「⋯ 更多」；备份 / 还原 / 复制只在右键菜单；
 > 启动诊断虽在名称行，却和体检挤成同一个按钮、且是 QDialog 弹窗。
 > 本批把这些按实例生效的功能全部提到一级并按用途分组。
@@ -2497,7 +2736,7 @@ CF 首屏并发拉 3×50 页 + slug 探测共 4 个请求、拉 150 条回本地
 
 ## round-199（2026-11-07）— 六维审计补漏（弹窗 / 截断 / 反馈 / 来源）
 
-> 承接 WorkBuddy 的接力项：全项目六维审计后，把 round-197 仍挂着的四条旧登记
+> 承接上一批次的遗留项：全项目六维审计后，把 round-197 仍挂着的四条旧登记
 > 项逐条核对并清零，同时修掉审计中新发现的同类问题。维度定义见
 > `docs/quality_punchlist.md` 第七章：① 同一功能多套实现 / 弹窗未页内化
 > ② 硬截断 ③ 点了没反应 ④ toast 上下文 ⑤ 来源记录覆盖 ⑥ 匹配过宽误报。
@@ -2542,7 +2781,7 @@ CF 首屏并发拉 3×50 页 + slug 探测共 4 个请求、拉 150 条回本地
 * 构建 116.9 MB / 4100 文件；部署到用户安装目录（exe 6,670,852 B），
   10 秒冒烟 `ALIVE pid=11844`；已杀进程、删除锁与 `.upd_bak`。
 
-## 2026-11-06 真机验收修订（WorkBuddy，非 TRAE 迭代批次）
+## 2026-11-06 真机验收修订（仓库侧修复批次，非功能迭代批次）
 
 > 按 `docs/round163_instance_java_reliability/tasks.md` 重打部署后真机验收，
 > 用户连报数个现象。随后按用户「按你的来」授权，把真机暴露的问题与模组 /
@@ -2930,7 +3169,7 @@ overrides 覆盖），但**来源要标出来** —— 否则它们和玩家手�
 
 ## round-191（2026-11-07）— 中文搜索 / 图标加载 / 模组来源 / 内存优化默认开
 
-四条用户反馈：
+四项问题清单：
 
 ### ① 模组搜索支持中文
 
@@ -3293,8 +3532,8 @@ PCL 概览页「个性化」卡片里的两件事，也是玩家最常用的「�
 
 ## round-183（2026-11-07）— PCL 式整页编辑面板 / 加载器真装真卸 / pcl 格式
 
-> 用户拍板（2026-11-07 00:56）：「新建整页编辑面板，左侧分组导航，加载器
-> 真装真卸，模组增删启停内嵌不跳页；新建向导补启动格式下拉与 pcl 枚举」。
+> 方案定稿（2026-11-07 00:56）：新建整页编辑面板，左侧分组导航，加载器
+> 真装真卸，模组增删启停内嵌不跳页；新建向导补启动格式下拉与 pcl 枚举。
 > 对应 `docs/quality_punchlist.md` 第十一章 ②③。
 
 ### 新增
@@ -3456,9 +3695,9 @@ PCL 概览页「个性化」卡片里的两件事，也是玩家最常用的「�
 
 ## round-181（2026-11-07）— 资源中心秒加载 / 加载器图标复用主流现成集
 
-> 用户反馈「资源中心点一个加载一次，好慢，图标加载慢得要命」，并要求
-> 「加载器看看其他启动器是什么样的，基本上是一样的，可以复用他们的，
-> 不要自己乱找」。本批按可测量证据修，不靠感觉调参。
+> 问题现象：资源中心每次点击项目都重新加载、等待久，图标加载缓慢；
+> 改进要求：加载器界面与交互参考主流启动器（结构基本一致、可复用），
+> 不自行堆砌异类入口。本批按可测量证据修，不靠感觉调参。
 
 ### 实测到的四个真因（量化，见 `_scratch` 日志）
 
@@ -3573,7 +3812,7 @@ PCL 概览页「个性化」卡片里的两件事，也是玩家最常用的「�
 > 「先找识别码 → 命中就按对应格式查漏补缺 → 没查到（或选了不查验完整性）
 > 才看一遍实例特征并补写识别码」；**把默认 AC 格式识别改成自动查验**，
 > 防止外来实例被按 AC 规矩乱补全。评审记录见 punchlist 第九章。
-> 用户已拍板：标识**写进 `.minecraft`**、**一次做到自动查验**。
+> 方案已定：标识**写进 `.minecraft`**、**一次做到自动查验**。
 
 ### 落地
 
@@ -3838,7 +4077,7 @@ CF `required` 依赖树递归（keyless 通道能否稳定返回 dependencies �
 
 ## round-172（2026-11-01）— 取消启动真正停下下载（在途响应 / 安装器子进程 / 补全分支）
 
-> 来源：用户实测「启动时补全版本，点取消启动后下载不会停」。排查结论是取消
+> 来源：运行复现「启动时补全版本，点取消后下载不会停」。排查结论是取消
 > 一直是「协作式」的——只在**下一个请求发出前**生效，已经在读的文件会读到
 > 结束；加载器安装器 jar 的 `subprocess.run` 更是完全不可取消。
 
@@ -4486,7 +4725,7 @@ CF `required` 依赖树递归（keyless 通道能否稳定返回 dependencies �
 ## round-157（2026-10-31）— 移除 Chromium（QtWebEngine 扩展宿主整体砍掉）
 
 > 来源：LumilioCL 调研（`docs/lumiliocl_study.md` 第 3 节「没有浏览器内核」）
-> + 用户拍板「没有 chrome 核心之类的，能不能砍掉」。
+> + 决策要求：移除 Chromium 核心等非必要内嵌组件以精简体积。
 > 结论：启动器不该为「用不上的 JS 扩展」背一整套 Chromium；主程序与发行物
 > 从代码到依赖全部去 WebEngine，把内存和体积让给游戏。
 
@@ -4697,10 +4936,10 @@ CF `required` 依赖树递归（keyless 通道能否稳定返回 dependencies �
 
 ## round-151（2026-10-31）— 下载弹窗文本挤压 / 点状态栏召回任务 / 30s 无进展自动切源
 
-> 用户反馈：①「随便下载一个实例即可发现文本被挤压」（截图：下载游戏文件
-> 弹窗的副标题、状态行、步骤行上下被裁）；②「这个窗口被关闭放后台后无法
-> 再次被打开」——要求点底部状态栏回到对应页面与窗口，无任务时不响应；
-> ③（可选）下载源过慢时 30s 无进度直接切源。
+> 问题记录：①下载任意实例时弹窗文本被挤压（截图：下载游戏文件弹窗的
+> 副标题、状态行、步骤行上下被裁）；②窗口关闭到后台后无法再次打开——
+> 要求点底部状态栏回到对应页面与窗口，无任务时不响应；③（可选）下载源
+> 过慢时 30s 无进度直接切源。
 
 ### 修复
 
@@ -4779,9 +5018,9 @@ CF `required` 依赖树递归（keyless 通道能否稳定返回 dependencies �
 
 ## round-150（2026-10-31）— 动态壁纸遮挡全部 UI / 版本背景回退白底 / 整合包导入补全
 
-> 用户反馈三条：①「使用动态壁纸会导致所有功能不可见」（截图中整窗只剩壁纸，
+> 问题记录三条：①使用动态壁纸导致所有功能界面不可见（截图中整窗只剩壁纸，
 > 标题栏 / 侧栏 / 卡片 / 文字全部消失）；②版本背景取不到资源时显示一片淡紫底；
-> ③整合包导入「收尾时间过长，重启启动器后打开会补全版本，识别不到正确格式」。
+> ③整合包导入收尾时间过长，重启启动器后打开会补全版本、识别不到正确格式。
 
 ### 修复
 
@@ -4838,7 +5077,7 @@ CF `required` 依赖树递归（keyless 通道能否稳定返回 dependencies �
 
 ## round-149（2026-10-31）— 导入进度条内嵌百分比被 8px 条裁切
 
-> 用户反馈「自动导入进度条被遮挡了一部分」（截图里条内「38%」只剩上半截）。
+> 问题现象：自动导入进度条被遮挡一部分（截图里条内「38%」只剩上半截）。
 > 根因不是布局，是全局 QSS：`QProgressBar { height: 8px }` 把控件钉成 8px 高，
 > 而内嵌百分比文字按 12px 字高绘制 → 字形被控件边界裁掉。
 
@@ -4860,7 +5099,7 @@ CF `required` 依赖树递归（keyless 通道能否稳定返回 dependencies �
 
 ## round-148（2026-10-29）— HiDPI(125%) 渲染修复：壁纸/图标/头像全链路按物理像素渲染
 
-> 用户反馈「估计又是渲染 bug」。实测定位为 **devicePixelRatio（DPR）处理缺失**：
+> 现象初判为渲染缺陷，定位为 **devicePixelRatio（DPR）处理缺失**：
 > 本机显示器 125% 缩放（DPR=1.25），壁纸与自绘图标链路全程按**逻辑**尺寸
 > 绘制，被 Qt 的设备变换二次放大 1.25 倍 → 整屏发虚 + 全景面缝被放大成黑线。
 
@@ -4974,7 +5213,7 @@ CF `required` 依赖树递归（keyless 通道能否稳定返回 dependencies �
 
 ## round-146（2026-10-28）— 背景清晰度/可读性、黑弹窗、按钮描边、下载中拒绝启动、Java 判定
 
-> 用户反馈 10 项：版本动态背景模糊 + 黑色噪点；大部分文字可阅读性低；百宝箱不知
+> 问题清单 10 项：版本动态背景模糊 + 黑色噪点；大部分文字可阅读性低；百宝箱不知
 > 有什么用；按钮留黑边/紫边；白底框要圆角；点侧栏壁纸被拉伸缩小；浅色下部分
 > 弹窗是黑的；下载中回主页/实例页仍能启动游戏；皮肤页弹窗要滚动才显示全；愚人节
 > 版本要 Java 25，选 Java 26 仍被拒。
@@ -5022,9 +5261,9 @@ CF `required` 依赖树递归（keyless 通道能否稳定返回 dependencies �
 
 ## round-145（2026-10-28）— 浅色下拉黑底 / 按钮黑边 / 版本背景切换 / 白框圆角 / 方块图标比例
 
-> 用户反馈 5 项：①浅色状态下所有下拉栏全黑看不到文字；②部分按钮边框难看；
+> 问题清单 5 项：①浅色状态下所有下拉栏全黑看不到文字；②部分按钮边框难看；
 > ③版本背景不随选择切换、部分版本取不到背景；④剩余白底框加圆角；
-> ⑤下载版本的草方块等图标还是压扁的（「看看其他启动器怎么做的」）。
+> ⑤下载版本的草方块等图标还是压扁的（参考主流启动器做法）。
 
 ### 修复
 
@@ -5075,7 +5314,7 @@ CF `required` 依赖树递归（keyless 通道能否稳定返回 dependencies �
   垫底（壁纸加载间隙不透桌面，ExtensionWindow 等独立 QMainWindow 同享）。
 * QSS 模板 token 替换：`QMainWindow`→`$win_bg`；标题栏 / 页头 / `QStatusBar`
   →`$band`；页脚→`$band_card`；**左导航 `#ac-nav`→`$band`**（round-144b，
-  用户反馈侧栏遮壁纸）。
+  侧栏遮挡壁纸问题）。
 * 新增 `theme._on_wallpaper_window()` / `default_card_fill()`：壁纸主窗上的
   卡片默认填充全透明（`RoundedCard`、`effects.LightTrailCard` 统一转调），
   **对话框 / 独立顶层窗保持实色白卡**（靠 `MainWindow` 的
@@ -5106,7 +5345,7 @@ CF `required` 依赖树递归（keyless 通道能否稳定返回 dependencies �
   路径启动必炸，改为正确的回调形式。
 * **修「选非默认加载器后实例卡片互相重叠」**（`pages_instances.py`）：内容
   高度超出容器时改为滚动 / 自适应，不再叠压。
-* **详情页打开即机翻**（`store_detail.py`，用户拍板）：描述默认自动机翻成
+* **详情页打开即机翻**（`store_detail.py`，已定方案）：描述默认自动机翻成
   中文（gtx→MyMemory 兜底、带缓存）；修 CF 卡片误拼 Modrinth 链接导致
   点开必 404。
 * **验证**：compileall + regress 12/12；①选非默认加载器卡片不重叠
@@ -5135,14 +5374,14 @@ CF `required` 依赖树递归（keyless 通道能否稳定返回 dependencies �
   只作最后兜底 —— CF 整合包详情的版本列表此前必然 404。
 * 实测 **8/8**：精确 file_id 下载、最新版下载、ATM10 5 条版本（url 全有）、
   200MB 主 zip、499 文件 manifest 解析、前 3 个 manifest 文件精确落盘。
-* **用户实测 403 修复**（the-shooting-star）：cfwidget 的 `file.url` 是
+* **403 报错修复**（the-shooting-star）：cfwidget 的 `file.url` 是
   **网页链接**（www.curseforge.com/.../files/N）不是直链，GET 被 Cloudflare
   403；且该包镜像 downloadUrl 回 null → 误落网页链接。修：新增
   `_cf_direct_url` 守卫（网页链接一律视为无直链），第 3 级兜底不再用
   cfwidget 的 `url`，改**恒拼 forgecdn**（实测 200、字节数吻合）；
   `store.download_fail` 去掉外层前缀（`download_file` 已带「下载失败：」，
   不再出现「下载失败：下载失败：」）。问题包精确/最新下载实测通过。
-* **「导入整合包这么久」根因与提速**（用户实测反馈）：
+* **整合包导入耗时过长根因与提速**：
   - **真凶是崩溃**：`StorePage` 没有 `mgr` 属性 → 主 zip 下完后回调
     `AttributeError`，安装 Worker 根本没启动，界面永远停着（crash.log
     18:43 实锤）。`StorePage.__init__` 补 `self.mgr = manager()`。
@@ -5212,8 +5451,8 @@ CF `required` 依赖树递归（keyless 通道能否稳定返回 dependencies �
 
 ## round-140（2026-10-28）— CurseForge 免 Key 关键词搜索（MCIM 镜像，全默认开）
 
-> 用户需求：「cf源不是说直接搜索也能搜到吗不需要key也可以……那我为什么输入
-> the shooting star 搜不出来」；拍板「搜索+下载全默认开」。
+> 需求背景：CurseForge 源不配置 API Key 直接搜索时输入 `the shooting star`
+> 搜不到结果；方案确定「搜索+下载全默认开」。
 > 规格：`docs/round140_cf_keyless_search/spec.md`
 
 * **调研定路**：HMCL/PCL2/PCL2-CE/Prism 全走官方 API+key，无人逆向 CF 网页
@@ -5221,7 +5460,7 @@ CF `required` 依赖树递归（keyless 通道能否稳定返回 dependencies �
   `mod.mcimirror.top`（同 API 契约、免 x-api-key，HMCL/PCL2-CE 在用）。
 * `search_curseforge` 无 key 时同路径换镜像域名、去 `x-api-key`；中文名库
   反查 / 分页 / 缓存语义不变。`curseforge_keyless` **默认 True**
-  （显式偏离 round-108 的默认关，用户拍板），设置里仍可关回「仅官方 key」。
+  （显式偏离 round-108 的默认关，方案已定），设置里仍可关回「仅官方 key」。
 * 新增 `download_cfwidget_slug`：镜像搜索命中只有 slug → cfwidget 最新文件
   → forgecdn 直链落盘；页面 `_download` 无 key 无 `cf_file` 时走此分支。
 * UI 三态：有 key→官方 API 提示 / 通道开→「免 Key 镜像搜索」提示
@@ -5358,8 +5597,8 @@ CF `required` 依赖树递归（keyless 通道能否稳定返回 dependencies �
 
 ## round-135（2026-10-26）— 启动格式功能补全：AC 自有布局 + 其它启动器格式识别
 
-> 用户反馈：「我们启动器的实例格式是自己做的，启动方式和原版不一样，另外我们
-> 支持了其他启动器的启动格式和原版的，这个功能要补好。」
+> 需求背景：AC 实例使用自有目录格式，启动方式与原版不同；同时需要兼顾
+> 其他启动器的启动格式与原版格式，相关链路需补全。
 > 背景调研见项目根目录的 `2026-10-26_AC启动器_启动格式补全调研_明日施工.md`。
 
 ### A. 补全了什么
@@ -5909,8 +6148,8 @@ CF `required` 依赖树递归（keyless 通道能否稳定返回 dependencies �
 
 ### A. 玩家角色：真 2.5D 方盒渲染（学主流启动器的账号视觉锚点）
 
-* 用户反馈：「去学别的启动器怎么做玩家角色的，我们这个是来搞笑的吗」——旧版
-  首页是 96px 正面贴纸 + 36px 披风缩略图 + 一个「—」占位，像未完成的占位图。
+* 问题背景：旧版玩家角色展示过于简陋（96px 正面贴纸 + 36px 披风缩略图 +
+  一个「—」占位，像未完成的占位图），参考主流启动器的立体角色视觉重做。
 * `skin_render.render_skin_3d`：头/躯干/双臂/双腿各按 6 个面取皮肤 UV
   （含帽子叠层、slim 3px 手臂、64×32 老皮肤回退），Y 轴 26° + X 轴 8° 正交
   投影，按平均深度排序后逐面 `quadToQuad` 贴图，3× 超采样再缩小；披风作为
@@ -6467,7 +6706,7 @@ mll 的 `install_libraries` / `install_assets` 支持 `max_workers`，但
 
 ## round-112（2026-10-19）— 回归套件入库 + 质量开放项清单（返工循环）
 
-> WorkBuddy 侧收尾批次。动机：此前「哪些地方没做好」只存在于聊天上下文，
+> 仓库侧收尾批次。动机：此前「哪些地方没做好」只存在于聊天上下文，
 > 换会话即失忆；发布清单里还写着「`_diag_all.py` 全部 exit=0」，而该脚本
 > **从未入库**——回归套件事实上不存在。本轮把它变成仓库里可执行的东西。
 
@@ -6505,8 +6744,8 @@ exit=0，原句保留为历史说明。
 
 ## round-111（2026-10-18）— mll 客户端 jar 分片并行 + 整合包下载进度/速度
 
-> 接手 round-110 CHANGELOG 末尾标注的两项「未做」。由 WorkBuddy 实现
-> （TRAE 批次之外的仓库侧攻坚）。
+> 接手 round-110 CHANGELOG 末尾标注的两项「未做」。由仓库侧协作实现
+> （功能迭代之外的仓库侧攻坚）。
 
 ### A. mll 客户端 jar 走分片并行（`src/core/mirror.py`）
 
@@ -6583,7 +6822,7 @@ i18n 无新增键（沿用 `dl.speed` / `dl.speed_idle`），zh 1287 / en 1287 �
 
 ## round-112（2026-10-18）— 修「没改设置也弹未保存」+ 全量审计
 
-> 仓库侧审计批次（非功能新增）。由 WorkBuddy 全页面离屏构造冒烟 + 静态扫描
+> 仓库侧审计批次（非功能新增）。经全页面离屏构造冒烟 + 静态扫描
 > + 默认值系统审计产出。
 
 ### 🐛 P0 UX bug：进设置页什么都没改，离开时必弹「有未保存的更改」
@@ -6688,7 +6927,7 @@ top-nav）、文案无编造数据 —— 整体没有明显 AI 味；最该修�
 
 ## round-110（2026-10-18）— 下载测速 + 大文件分片并行（+下载诊断日志）
 
-> 依据 `docs/round110_download_throughput.md`（TRAE 实测记录）整理。承接用户真机反馈
+> 依据 `docs/round110_download_throughput.md`（开发记录）整理。承接真机问题反馈
 > 「下载怎么这么慢，而且看不到速度」，以及追问「为什么我 PCL-CE 的路线快到 10MB 左右（整合包）」。
 
 * **实测诊断**：`bmclapi2.bangbang93.com/libraries/...` 返回 **403 Cloudflare 拦截**
@@ -6739,7 +6978,7 @@ top-nav）、文案无编造数据 —— 整体没有明显 AI 味；最该修�
 
 ## round-109（2026-10-17）— 下载止血 + PCL 式详细进度
 
-> 依据 `docs/round109_download_hardening.md`（TRAE 实测记录）整理。承接用户实测
+> 依据 `docs/round109_download_hardening.md`（开发记录）整理。承接运行验证
 > 「下载卡死半个多小时只能杀进程」的反馈。
 
 * **根因**：`minecraft-launcher-lib` 的每次下载都走 `requests.session()` /
@@ -6778,7 +7017,7 @@ top-nav）、文案无编造数据 —— 整体没有明显 AI 味；最该修�
 
 ## round-108（2026-10-17）— CurseForge 对外发布合规准备
 
-> 依据 `docs/round108_memory.md`（TRAE 实测记录）整理。
+> 依据 `docs/round108_memory.md`（开发记录）整理。
 
 * **公开发布只挂 Modrinth**：查证 CurseForge 官方口径后确认，`cfwidget +
   edge.forgecdn.net` 直链绕过作者在 CF 上的第三方分发授权，公开分发与申请声明冲突。
@@ -6800,7 +7039,7 @@ top-nav）、文案无编造数据 —— 整体没有明显 AI 味；最该修�
 
 ## round-107（2026-10-17）— 全启动器 UI/UX 反馈批次（用户手工测试第二轮）
 
-> 依据 `docs/round107_memory.md`（TRAE 实测记录）整理。承接
+> 依据 `docs/round107_memory.md`（开发记录）整理。承接
 > `docs/round105_ui_feedback.md` 执行清单。
 
 * **T3 分辨率预设完全删除**：启动器不再给游戏传分辨率，由玩家在游戏内自由拖动窗口
@@ -6832,7 +7071,7 @@ top-nav）、文案无编造数据 —— 整体没有明显 AI 味；最该修�
 
 ## round-106（2026-10-17）— 实例体检：N5 冲突预检 → 多分区体检 + 一键本地修复
 
-> 依据 `docs/round106_memory.md`（TRAE 实测记录）整理。
+> 依据 `docs/round106_memory.md`（开发记录）整理。
 
 * 新增扫描引擎 `src/core/instance_health.py`（471 行，**无 Qt，可无头回归**），
   对外仅 `scan_health(inst, settings)` / `apply_fix(inst, fix)` /
@@ -6849,7 +7088,7 @@ top-nav）、文案无编造数据 —— 整体没有明显 AI 味；最该修�
   `aikar_off` 与 `pretouch_missing` 互斥；不误报手填 JDK；零模组/原版实例不刷提示；
   jar 上限 `_MAX_SCAN_JARS=60`（避免上百 jar 元数据读取拖死 UI 线程）
 * 修复范围**仅本地安全修复**：不联网、不动用户游戏文件
-* 用户经 AskUserQuestion 拍板：方向 = 启动器性能体检 + 一键优化；载体 = 升级现有
+* 方案决策：方向 = 启动器性能体检 + 一键优化；载体 = 升级现有
   「冲突预检」为完整「实例体检」
 
 ## round-105（2026-10-17）— UI 反馈修复（第一批）+ 功能扩展方案
@@ -7034,7 +7273,7 @@ top-nav）、文案无编造数据 —— 整体没有明显 AI 味；最该修�
   **8px 上浮汇入**（上浮前强制同步布局取真实落点、结束归位 → 连续切换零
   漂移）；新增 `effects.fade_in_widget()` 一次性淡入（结束必清 effect），
   应用于资源中心结果列表（仅整页重置，加载更多不闪整屏）与实例列表刷新
-* **移除资源中心 OptiFine 分类入口（拍板）**：`STORE_CATEGORIES` 去
+* **移除资源中心 OptiFine 分类入口（已定方案）**：`STORE_CATEGORIES` 去
   optifine；`pages_browse` 清理 `_load_optifine`/下载分支/预取调用；
   OptiFine 仍可从「新建实例 → 加载器」作为独立安装入口使用
 * **验证**：py_compile 14 文件；`_audit_i18n` 886 键（仅 3 个已知误报）；
@@ -7060,7 +7299,7 @@ top-nav）、文案无编造数据 —— 整体没有明显 AI 味；最该修�
 
 ## round-99（2026-09-27）— 极简美学重构第一波：全局中性基座 · 资源详情/资源中心去花哨
 
-> 玩家反馈「很多页面配色不清晰、颜色丑、色块压住文字」，拍板提前上极简美学重构
+> 视觉问题：多页面配色不清晰、存在色块遮挡文字，决定提前上极简美学重构
 > （分两波推进）。本波 = 全局基座 + 资源详情页/资源中心 + 漏键 + 花哨默认翻转；
 > 第二波 = 其余页面清扫 + 欢迎页/AC 标志 + 成就入口 + 动画打磨。
 
@@ -7098,7 +7337,7 @@ top-nav）、文案无编造数据 —— 整体没有明显 AI 味；最该修�
   一块深色补丁压住版本号文字。新增 `bare` 裸容器类，版本号包装层挂上后像素级
   验证透明（`alpha=0`）
 
-🔍 **验证**（TRAE 离屏实测）：
+🔍 **验证**（离屏运行验证）：
 * `_audit_i18n.py`：4 键补齐，MISSING 仅剩 3 个已知误报（`scan.note_` 为动态
   拼接、`key`/`some.key` 为文档字符串）
 * `_diag_store_detail_tmp.py` 离屏冒烟 23 项全 PASS：全局类挂载、行内样式零
@@ -7109,7 +7348,7 @@ top-nav）、文案无编造数据 —— 整体没有明显 AI 味；最该修�
 
 ## round-98（2026-09-25）— PCL 版本隔离导入启动失败修复 · 外来客户端宽容启动
 
-> 依据 `docs/round98_memory.md`（TRAE 实测记录）整理。
+> 依据 `docs/round98_memory.md`（开发记录）整理。
 
 * **PCL2 版本隔离实例导入后启动报「版本不存在」**（P0，玩家实测）：
   根因是三层错位——①PCL2 版本隔离下 `versions/<id>/` 里既有 `<id>.json` 又有

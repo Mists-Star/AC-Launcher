@@ -141,9 +141,6 @@ _DEFAULTS = {
     "transparent_window": False,     # 开启后窗口透桌面模糊（可读性依赖实色卡片）
     # round-107 页面切换淡入：已改为「可选模块」（默认不装 → 默认关）。
     "page_transition": False,        # 页面切换淡入动画
-    # round-100 成就解锁弹窗：默认关（右下角 MC 风格 toast 会打断操作）。
-    # round-107 起与毛玻璃/透底/流光/页面动画一样改为可选模块。
-    "achievement_toasts": False,
     # round-152 无障碍：减少动效。与上面几个「可选模块」不同——它不是装饰，
     # 而是让所有过渡瞬时完成（页面切换/列表淡入/流光/toast 滑入），
     # 因此不受 EFFECT_CONFIG_KEYS 的模块归属回写影响。
@@ -251,6 +248,22 @@ def _migrate_mem_optimize(cfg: dict) -> bool:
     return True
 
 
+def _quarantine_corrupt_config() -> None:
+    """坏配置留一份取证副本（同一损坏文件只备一份），供事后排查。
+
+    文件名带原文件 mtime：损坏期间反复 ``load_config`` 不会刷出一堆重复副本；
+    之后 ``save_config`` 覆盖原文件时副本仍保留。复制失败静默，绝不阻塞启动。
+    """
+    try:
+        st = os.stat(CONFIG_FILE)
+        bak = "%s.corrupt-%d.bak" % (CONFIG_FILE, int(st.st_mtime_ns))
+        if not os.path.exists(bak):
+            import shutil
+            shutil.copy2(CONFIG_FILE, bak)
+    except OSError:
+        pass
+
+
 def load_config() -> dict:
     try:
         with open(CONFIG_FILE, "r", encoding="utf-8") as f:
@@ -260,8 +273,14 @@ def load_config() -> dict:
         if isinstance(data, dict):
             cfg = {**_DEFAULTS, **data}
         else:
+            _quarantine_corrupt_config()
             return dict(_DEFAULTS)
-    except (FileNotFoundError, json.JSONDecodeError, TypeError, ValueError):
+    except FileNotFoundError:
+        return dict(_DEFAULTS)
+    except (json.JSONDecodeError, TypeError, ValueError, OSError):
+        # round-269：坏 JSON / 编码损坏 / 权限或杀软占用（PermissionError 属 OSError）
+        # 先留取证副本再回落默认值；下次 save_config 覆盖也不丢原始证据。
+        _quarantine_corrupt_config()
         return dict(_DEFAULTS)
     # round-62 默认合规：顶部导航是实验功能（round-32 已删除设置入口，
     # 正常玩家无任何 UI 路径切过去）。配置文件里残留 "pcl2" 一律视为脏数据/
@@ -1612,18 +1631,14 @@ class SettingsPage(QWidget):
         cgl.addWidget(open_crash)
         lay.addWidget(crash_grp)
 
-        # ── round-107 页面入口：成就 / 控制台 已从左侧导航移除，改由此处进入 ──
+        # ── 页面入口：控制台从左侧导航移除，改由此处进入（成就页已下线）──
         links_grp = QGroupBox(t("settings.page_links"))
         lkl = QVBoxLayout(links_grp)
         lkl.setSpacing(8)
         links_row = QHBoxLayout()
-        open_ach = QPushButton(t("settings.open_achievements"))
-        open_ach.setMinimumHeight(32)
-        open_ach.clicked.connect(lambda: self.open_page.emit("achievements"))
         open_con = QPushButton(t("settings.open_console"))
         open_con.setMinimumHeight(32)
         open_con.clicked.connect(lambda: self.open_page.emit("console"))
-        links_row.addWidget(open_ach)
         links_row.addWidget(open_con)
         links_row.addStretch(1)
         lkl.addLayout(links_row)
@@ -3047,7 +3062,7 @@ class SettingsPage(QWidget):
             lambda: self.splash_on.isChecked(), bool(target["splash_enabled"]))
         if hasattr(self, '_selected_color') and self._selected_color:
             target["accent_color"] = self._selected_color
-        # round-107 视觉效果（流光/页面动画/成就弹窗/透底/毛玻璃）已移出设置页 →
+        # round-107 视觉效果（流光/页面动画/透底/毛玻璃）已移出设置页 →
         # 这些键归「可选模块」所有：已被某模块写入的键保持模块设定的值，其余一律
         # 回落到「关」，避免旧配置残留造成「效果仍开启」的误判且无处可关。
         from .modules import EFFECT_CONFIG_KEYS

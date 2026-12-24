@@ -180,8 +180,16 @@ SUITES = [
      "test_round265_nav_hierarchy.py", "script"),
     ("本地化名称双语化（round-266）",
      "test_round266_localized_names.py", "script"),
+    ("实例详情一级入口收敛（round-200）",
+     "test_round200_entries.py", "script"),
     ("存档层 世界/备份/QuickPlay（round-267）",
      "test_round267_saves.py", "script"),
+    ("存档加固与 GBK 解码（round-268）",
+     "test_round268_saves_hardening.py", "script"),
+    ("审查 P2 修复（round-269）",
+     "test_round269_p2_fixes.py", "script"),
+    ("成就页剥除与远程索引关闭（round-270）",
+     "test_round270_achievements_remote.py", "script"),
 ]
 SHOTS = "shots_all.py"
 
@@ -235,7 +243,7 @@ def run_script(fname: str) -> tuple[bool, str]:
         return None, "缺失（跳过）"          # type: ignore[return-value]
     try:
         p = subprocess.run([PY, path], cwd=HERE, capture_output=True,
-                           text=True, timeout=240)
+                           text=True, errors="replace", timeout=240)
     except subprocess.TimeoutExpired:
         return False, "超时"
     out = (p.stdout or "") + (p.stderr or "")

@@ -88,7 +88,7 @@ def main():
                     break
         if not keys:
             keys = ["home", "instances", "browse", "console", "settings",
-                    "music", "achievements", "account"]
+                    "music", "account"]
         # "account" 不是页面而是**弹模态登录框**（main_window._open_account →
         # LoginDialog.exec()），阻塞是预期行为，跳过以免冒烟挂死。
         keys = [k for k in keys if k != "account"]

@@ -37,7 +37,7 @@
 
 - 原首页有 4 套布局模板 `ac_default / pcl_card / hmcl_list / modrinth_modern`，
   自 round-32 起模板切换入口已移除（`apply_home_style` 无人 connect）→ 三套为
-  死代码。玩家拍板删除。
+  死代码。经确认删除。
 - **删除**：`_build_pcl_card / _build_hmcl_list / _build_modrinth`、
   `_instance_card / _list_row / _label`、`_refresh_pcl_avatar`、`apply_home_style`，
   以及 `_refresh()` 内「主页模板专属字段填充」块与相关调用。`HomePage._build`

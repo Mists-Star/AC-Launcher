@@ -70,6 +70,8 @@ build_sslfix/
 dist_build_tmp/
 pyarmor.bug.log
 launcher_config.json
+# round-269：坏配置自动留存的取证副本同样含私人配置，永不入库
+launcher_config.json.corrupt-*.bak
 
 # 诊断/截图/运行锁残留（不进仓库）
 _diag_*.py

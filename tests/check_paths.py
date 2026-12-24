@@ -16,7 +16,7 @@ if not os.path.isfile(GEN):
 
 p = subprocess.run(
     [sys.executable, GEN, "--check"],
-    cwd=HERE, capture_output=True, text=True,
+    cwd=HERE, capture_output=True, text=True, errors="replace",
 )
 out = (p.stdout or "").strip()
 err = (p.stderr or "").strip()
@@ -26,4 +26,6 @@ if err:
     print(err)
 
 if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
+    # round-269：原尾部调 pytest.main 但缺 import pytest 必抛 NameError，
+    # 导致 IA 检查 0 错误也恒 exit 1 被 regress 判红；直接透传 --check 返回码。
+    sys.exit(p.returncode)

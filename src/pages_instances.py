@@ -1867,12 +1867,15 @@ class InstancesPage(QWidget):
             ("instances.open_folder", "folder",
              lambda: self._open_folder(inst)),
         ]
-        # round-243：4 列 QGridLayout（最小 502px）→ FlowGrid。列数按宽度算：
-        # 宽窗口 4 列、900px 最小窗口自动 2 列，不再有"写死列数 = 写死下限"。
+        # round-243：4 列 QGridLayout（最小 502px）→ FlowGrid，列数按宽度自适应。
+        # round-269：上限 3 列，9 个入口（含 round-267 加的「世界管理」）正好排成
+        # 3×3 方阵，消除 4+4+1 最后一行孤立一个按钮的失衡；窄窗口仍自动降列。
         mgmt_grid = FlowGrid(h_spacing=8, v_spacing=8, min_item_width=104,
-                             max_cols=4)
+                             max_cols=3)
         for label_key, ico, slot in mgmt:
             b = QPushButton(t(label_key))
+            if label_key == "saves.tile":
+                b.setToolTip(t("saves.tile_tip"))
             b.setMinimumHeight(40)
             b.setIcon(icon(ico))
             b.setIconSize(QSize(15, 15))
@@ -1919,6 +1922,8 @@ class InstancesPage(QWidget):
              (lambda: self._export_pack(inst))),
         ]:
             a = _more_menu.addAction(icon(ico), key)
+            if key == t("instances.open_saves"):
+                a.setToolTip(t("instances.open_saves_tip"))
             a.triggered.connect(
                 lambda _c=False, f=slot: f())
         more_btn.setMenu(_more_menu)
@@ -2478,6 +2483,14 @@ class InstancesPage(QWidget):
         def _enter(path: str) -> None:
             handler = getattr(mw, "_handle_play", None)
             if handler is None:
+                return
+            # round-269：1.20 以下无 --quickPlaySingleplayer，明确提示并降级为
+            # 正常启动到主菜单，而不是悄悄吞掉参数让玩家以为功能坏了。
+            from .core.saves import supports_quick_play
+            if not supports_quick_play(getattr(inst, "game_version", "")):
+                from .win_rounded import toast
+                toast(self, t("saves.quick_play_unsupported"))
+                handler(inst)
                 return
             handler(inst, quick_play=path)
 

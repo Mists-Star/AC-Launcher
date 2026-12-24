@@ -50,7 +50,7 @@ venv/Scripts/python.exe build.py                   # 构建→裁剪→部署 D:
 - 验证新模块进包：`PyInstaller.archive.readers.CArchiveReader(...).extract('PYZ.pyz')`
   再查 `ZlibArchiveReader.toc`（spec 列不列不作数）。
 - 旧程序文件 `os.rename` 留底，确认后送回收站（Shell API `FOF_ALLOWUNDO`）。
-- 写本地工作日志到开发机的会话记忆目录（`.workbuddy/memory/YYYY-MM-DD.md`，不入库）。
+- 写本地工作日志到开发机的会话记忆目录（按日期命名的 `YYYY-MM-DD.md` 文件，不入库）。
 
 ## 每轮的输入：优化清单（来自外部研究，持续补充）
 

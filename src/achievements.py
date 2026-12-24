@@ -7,9 +7,10 @@ simple API for the rest of the launcher to fire events:
     from .achievements import achievements
     achievements.unlock("first_launch")
 
-The achievements page lives in the ``achievements`` feature pack
-(``assets/features/achievements/entry.py``) after the round-167 module split;
-the toast overlay is owned by MainWindow (it connects to `achievements.toast`).
+The achievements page and the unlock toast overlay have been removed from
+the product. This manager is kept only as a tiny local-state store so installed
+feature packs that call ``achievements.unlock(...)`` (e.g. music's ``playlist_5``)
+keep working without ImportError. MainWindow no longer connects to ``toast``.
 """
 import json
 import os
