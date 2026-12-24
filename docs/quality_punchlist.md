@@ -85,7 +85,6 @@
 | F-004 | P1 | src/main_window.py:4327,4344,4365 | 大厅→账户→关闭后侧栏紫底/currentRow/内容三者错位；_on_nav 的 lobby 弹窗分支不可达 | E2 stack=5 大厅但 nav.currentRow=3、紫底停在账户；_PAGE_KEYS 漏 lobby；E4 b1_t02_after_account_closed.png | _last_page_row 白名单补 lobby；currentRowChanged 与选择模型同步回滚；删除不可达死分支 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-005 | P2 | src/win_rounded.py:161,236-261 | 中文界面全站 confirm/info/warn 按钮硬编码英文 Yes/No/OK，且 confirm 的 Yes 用紫色 accent 主按钮 | E4 a5_delete_external_confirm.png；E2 C1 清缓存弹窗 buttons=["OK"]；_msgbox 默认 buttons 未走 t()；已修安全默认 No，勿改默认键 | 按钮文案走 t()；删除类确认主按钮不用紫色 accent（保持默认 No 防误删） | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-006 | P2 | src/pages_instances.py:2447,3090; src/instances.py remove() | 外部实例删除确认谎报「.minecraft 目录也会被删除」「移入回收站」，与实际只删元数据矛盾 | E2 S5 + E4 a5_delete_external_confirm.png；执行体 if not inst.external 才搬目录，外部文件零触碰（行为正确，仅文案错） | 仅修文案分支：外部实例明示「仅从启动器移除记录，不动磁盘文件」，勿改执行体 | 本轮 Stage 2/3 新发现 | 已实测复现 |
-| F-008 | P2 | src/main_window.py:5398,5400; src/pages_browse.py:1767 | 英文模式控件级漏译：8 页右下「任务」、顶栏「浅色」、百宝箱整页、实例页「回收站」、商店页「版本库」、版本计数与扫描面板状态 | E2 英文保存后逐页扫描 b1_t05_en_saved_*.png；翻译表 2234 键 0 缺失，缺的是控件重译覆盖（toolbox_widget 无 retranslate_ui） | 改为信号驱动统一 _apply_texts 或给百宝箱/状态栏/顶栏补 retranslate_ui；切语言不强行关详情页 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-009 | P2 | src/pages_browse.py:974-980,1777 | 分页器「回到首页」与侧栏首页同名歧义；点下一页主线程卡顿 284.6ms | E2 S7 页码切第 2 页成功但 hb_max_ms=284.6；文案「回到首页」实际回结果第 1 页 | 文案改「第一页」；把 20 卡重建与图标解码移出主线程并加 revision 守卫 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-010 | P2 | src/pages_browse.py:676,698 | 900×600 最小窗口下资源中心筛选列出横向滚动条压住「隐藏已安装」、页头标题与「下载到实例」贴死、卡标题省略 | E4 a8_min900x600_store.png；几何探针因 in_scroll 豁免未报，后补 h_scroll_in_sa 检查 | 窄窗下筛选列折叠/可滚动区域独立裁切；页头用 ElidedLabel 与最小间距约束 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-011 | P1 | src/main_window.py:4008,4116,4043 | 侧栏折叠/展开把高亮拨回首页但不切页面，且点首页无反应锁死；折叠状态整份 cfg 覆盖落盘 | E2 在 mods 页折叠后 stack=2 但 nav_row=0；再点首页 currentRow 未变不发信号；E4 b1b_t01* | 折叠重建后按 saved_key 同时恢复 row 与 stack（复用 retranslate_ui 补丁）；折叠只写单个配置键 | 本轮 Stage 2/3 新发现 | 已实测复现 |
@@ -100,12 +99,11 @@
 | F-026 | P2 | src/saves_dialog.py:done(); src/pages_instances.py:2497 | 世界管理 SavesDialog 每次关闭只隐藏不销毁，连开 3 次 allWidgets 累积 1→2→3；无「关闭」文字按钮 | E2 b2a A3_saves_dialog；Esc 关闭 rc=0、880×760 几何 0 问题、最近删除入口存在（正常部分勿改） | 设 WA_DeleteOnClose 或 exec 后 deleteLater；加「关闭」文字按钮 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-027 | P2 | src/mod_list.py:287-294 | 模组页点名字/描述区域直接勾上批量「删除所选」；缺前置模组零标记、筛选器无异常项 | E2 b2a_fix F2 + E4 b2afx_f2_after_middle_row_click.png；启停改磁盘 .jar↔.jar.disabled、右键复制文件名与紫色白勾复选框均正常（防误报） | 仅允许勾选框与明确复选框区域触发批量选择；行上显示 broken_dep 徽标并加「异常/依赖」筛选 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-028 | P2 | src/mod_check_dialog.py:375-378; src/core/instance_health.py:577-586 | 体检面板「缺前置模组」指引去资源中心装，动作按钮却只有「忽略此项」；一键修复安全项跳过 mode=='install' | E2 b2a A5 + E4 b2a_a5_health_panel_embedded.png；文案指向资源中心但无跳转按钮 | 为 missing_dep 绑定「去资源中心搜索」跳转或补装动作（保持 repair_all 不并模组域边界） | 本轮 Stage 2/3 新发现 | 已实测复现 |
-| F-032 | P1 | main.py:191-207; src/win_rounded.py:279-308 | 界面语言与系统文件对话框语言不跟随系统区域：main.py 写死 QLocale('zh_CN') + 一次性 qt_zh_CN.qm，切语言时不切换 Qt 翻译；pick_files 强制非原生 QFileDialog 导致半中半英 | E2 C4 实测系统 UI 语言 0x804 中文(简体)、UICulture=zh-CN；非原生 QFileDialog 子控件按钮「打开(&O)」「取消」为中文，但标签「&Look in:」「Files of &type:」、组合框「All Files (*.*)」为英文；pick_folder 走原生对话框跟随系统 | 默认语言取自 QLocale.system().uiLanguages()/GetUserDefaultUILanguage()，随界面语言动态加载/卸载 qt_<lang>.qm；或文件框改用原生对话框跟随 Windows 区域（产品取舍） | 本轮 Stage 2/3 新发现 | 已实测复现 |
 | F-033 | P2 | venv/Lib/site-packages/minecraft_launcher_lib/java_utils.py:41; src/core/java.py:158 | 第三方 mll 8.0 的 java -showversion 以 text=True 无 errors='replace'，中文 Windows 输出 GBK 时子进程 reader 线程抛 UnicodeDecodeError | E2 C2/C3 沙盒 stderr 复现 2 次 _readerthread UnicodeDecodeError byte 0xd3；调用链 src/core/java.py:158 → mll java_utils.py:41；AC 自身 easytier/launch/install 已补 errors='replace' | 按红线不改第三方原版；在启动器侧为该子进程传 PYTHONIOENCODING=utf-8 或独立容错包装，并在升级 mll 时核查上游是否修复 | 本轮 Stage 2/3 新发现 | 已实测复现 |
 
 ## 三、统计
 
-按级别（已移除 round-271/272 修复的 9 条现役项，F-031 并入 F-007）：P0 0 / P1 34 / P2 32 / P3 7
+按级别（已移除 round-271/272/273 修复的 11 条现役项，F-031 并入 F-007）：P0 0 / P1 33 / P2 31 / P3 7
 按状态： 代码核实待运行复验 50 / 已实测复现 32
 
 ## 四、第二阶段已修（round-271 / 272，勿重报）
@@ -124,3 +122,10 @@
 | F-031 | `retranslate_ui` 属性名改 `settings_page`；round-272 21 PASS |
 
 统计更新：82 条现役项移除 10 条 → **72 条**，其中 P0 0 条。
+
+## 五、批 4 已修（round-273，勿重报）
+
+| 编号 | 修法与验证 |
+|---|---|
+| F-008 | 状态栏任务按钮、顶栏主题按钮、百宝箱文本、商店「版本库/任务」、实例「回收站」全部接入 retranslate_ui；round-273 26 PASS |
+| F-032 | 启动默认语言取 `QLocale.system().uiLanguages()`、手动覆盖即时落盘、Qt 翻译随语言动态装卸；`pick_files` 改原生 Windows 框跟随系统区域；round-273 26 PASS |

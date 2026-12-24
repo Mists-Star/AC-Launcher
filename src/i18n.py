@@ -4833,6 +4833,59 @@ def get_language() -> str:
     return _CURRENT
 
 
+def system_language() -> str:
+    """Derive the launcher language from the OS UI locale (zh-CN / en-US).
+
+    ``QLocale.system().uiLanguages()`` reflects the Windows display language
+    more faithfully than the process locale (which Qt may seed from the
+    system's non-Unicode / regional format instead).
+    """
+    try:
+        from PySide6.QtCore import QLocale
+        for tag in QLocale.system().uiLanguages() or []:
+            low = str(tag).lower().replace("_", "-")
+            if low.startswith("zh"):
+                return "zh-CN"
+            if low.startswith("en"):
+                return "en-US"
+        if QLocale.system().language() == QLocale.Chinese:
+            return "zh-CN"
+    except Exception:  # noqa: BLE001 - no Qt / platform without locale APIs
+        pass
+    return "en-US"
+
+
+_QT_TRANSLATOR = None
+
+
+def apply_qt_translation(app, lang: str) -> bool:
+    """Install/uninstall Qt's own translation so standard dialogs follow `lang`.
+
+    Called at startup and on every language switch: removing the previous
+    translator before installing the new one keeps QFileDialog's built-in
+    labels ("Look in:", "Files of type:", ...) in sync with the UI language.
+    """
+    global _QT_TRANSLATOR
+    try:
+        from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
+        if _QT_TRANSLATOR is not None:
+            app.removeTranslator(_QT_TRANSLATOR)
+            _QT_TRANSLATOR = None
+        code = "zh_CN" if str(lang).startswith("zh") else ""
+        loaded = False
+        if code:
+            tr = QTranslator()
+            loaded = bool(tr.load("qt_" + code,
+                                  QLibraryInfo.path(QLibraryInfo.TranslationsPath)))
+            if loaded:
+                app.installTranslator(tr)
+                _QT_TRANSLATOR = tr
+        QLocale.setDefault(QLocale(str(lang).replace("-", "_")))
+        return loaded
+    except Exception:  # noqa: BLE001 - translation is best-effort
+        return False
+
+
 def t(key: str, *, default: str | None = None, **kwargs) -> str:
     """Return the translated string for `key` in the active language.
 

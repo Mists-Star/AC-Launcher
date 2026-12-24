@@ -194,6 +194,8 @@ SUITES = [
      "test_round271_batch2.py", "script"),
     ("交互审查批1 设置锁死与关窗增量写（round-272）",
      "test_round272_batch1.py", "script"),
+    ("交互审查批4 语言跟随系统与文件框（round-273）",
+     "test_round273_language.py", "script"),
 ]
 SHOTS = "shots_all.py"
 

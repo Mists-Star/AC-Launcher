@@ -647,11 +647,13 @@ class StorePage(QWidget):
         self.filter_toggle_btn.clicked.connect(self._toggle_filter)
 
         ver_btn = QPushButton(t("nav.versions"))
+        self._ver_btn = ver_btn  # round-273 F-008：切语言时重译
         ver_btn.setMinimumHeight(34)
         ver_btn.setCursor(Qt.PointingHandCursor)
         ver_btn.setToolTip(t("versions.title"))
         ver_btn.clicked.connect(lambda: self.open_versions_requested.emit())
         tasks_btn = QPushButton(t("tasks.open"))
+        self._tasks_btn = tasks_btn  # round-273 F-008：切语言时重译
         tasks_btn.setMinimumHeight(34)
         tasks_btn.setCursor(Qt.PointingHandCursor)
         tasks_btn.setToolTip(t("tasks.title"))
@@ -1770,6 +1772,13 @@ class StorePage(QWidget):
         self.title_lbl.setText(t("store.title"))
         self.target_lbl.setText(t("store.target_label"))
         self.search.setPlaceholderText(t("store.search_placeholder"))
+        # round-273 F-008：头部「版本库」「任务」按钮随语言切换。
+        if hasattr(self, "_ver_btn") and self._ver_btn is not None:
+            self._ver_btn.setText(t("nav.versions"))
+            self._ver_btn.setToolTip(t("versions.title"))
+        if hasattr(self, "_tasks_btn") and self._tasks_btn is not None:
+            self._tasks_btn.setText(t("tasks.open"))
+            self._tasks_btn.setToolTip(t("tasks.title"))
         self.filter_panel.retranslate_ui()
         self.filter_toggle_btn.setText(
             t("store.filter_collapse") if self.filter_panel.isVisible()

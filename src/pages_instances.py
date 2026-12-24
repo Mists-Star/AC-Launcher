@@ -3312,6 +3312,8 @@ class InstancesPage(QWidget):
         self.new_btn.setText(t("instances.new"))
         self.scan_btn.setText(t("instances.scan_import"))
         self.mrpack_btn.setText(t("instances.import_pack"))
+        if hasattr(self, "trash_btn") and self.trash_btn is not None:
+            self.trash_btn.setText(t("instances.trash_title"))
         self.list_lbl.setText(t("instances.list_title"))
         # Don't jump away from an embedded panel when the language changes.
         self._refresh(switch=not (self._new_panel or self._scan_panel))

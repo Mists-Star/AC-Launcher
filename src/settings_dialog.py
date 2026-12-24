@@ -2815,6 +2815,13 @@ class SettingsPage(QWidget):
         rb = self.sender()
         if rb and hasattr(rb, "lang_code"):
             set_language(rb.lang_code)
+            # round-273 F-032：Qt 自带标准控件翻译随界面语言动态切换。
+            try:
+                from PySide6.QtWidgets import QApplication
+                from .i18n import apply_qt_translation
+                apply_qt_translation(QApplication.instance(), rb.lang_code)
+            except Exception:  # noqa: BLE001 - 翻译失败不阻断重译
+                pass
             # round-271 F-007：语言是即时生效的明确动作，切换时只把 language
             # 键增量落盘（不写草稿其他键，避免旧快照覆盖未保存改动）。这样
             # is_dirty() 与磁盘一致、重启不回旧语言、放弃草稿也不会出现

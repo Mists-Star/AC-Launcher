@@ -183,17 +183,16 @@ def main():
     _setup_high_dpi()
     _log.write("1 high_dpi ok\n"); _log.flush()
 
-    # 中文界面：QFileDialog / 标准对话框在 Windows 上默认用 Qt 自带翻译，
-    # 但 PySide6 wheels 把 translations 目录放在 site-packages 里需要显式加载。
-    # 文件选择器显示英文（"Look in:", "File name:", "Open", "Cancel"），
-    # 说明 Qt 翻译没生效。强制 locale=zh_CN + 加载 qt_zh_CN.qm。
-    from PySide6.QtCore import QLocale, QTranslator, QLibraryInfo
-    QLocale.setDefault(QLocale("zh_CN"))
-    qt_translator = QTranslator()
-    qt_translations_dir = QLibraryInfo.path(QLibraryInfo.TranslationsPath)
-    qt_zh = qt_translator.load("qt_zh_CN", qt_translations_dir)
-    _log.write(f"1.5 locale=zh_CN, qt_zh_loaded={qt_zh} from {qt_translations_dir}\n")
-    _log.flush()
+    # round-273 F-032：默认语言跟随系统 UI 区域；已保存的手动选择优先。
+    # 标准对话框（QFileDialog 等）的 Qt 自带翻译随界面语言动态加载/卸载，
+    # 不再写死 zh_CN 导致半中半英或与系统区域脱节。
+    from src.i18n import apply_qt_translation, set_language, system_language
+    try:
+        _cfg_lang = (load_config().get("language") or "").strip()
+    except Exception:  # noqa: BLE001 - 坏配置回落系统语言
+        _cfg_lang = ""
+    _app_lang = _cfg_lang if _cfg_lang in ("zh-CN", "en-US") else system_language()
+    set_language(_app_lang)
 
     app = QApplication(sys.argv)
     # 生命周期手动管理：首次启动（或清空 data/ 后）splash 关闭与主窗口 show
@@ -203,8 +202,9 @@ def main():
     # 改为 False：真正退出由 MainWindow.closeEvent 的实关闭分支显式
     # QApplication.quit() 触发；托盘最小化（hide）也不会被误判为退出。
     app.setQuitOnLastWindowClosed(False)
-    if qt_zh:
-        app.installTranslator(qt_translator)
+    _qt_loaded = apply_qt_translation(app, _app_lang)
+    _log.write(f"1.5 language={_app_lang}, qt_translation_loaded={_qt_loaded}\n")
+    _log.flush()
     _log.write("2 QApplication ok\n"); _log.flush()
     app.setWindowIcon(_app_icon())  # taskbar + title bar icon
     _log.write("3 icon ok\n"); _log.flush()

@@ -8,6 +8,16 @@
 > 内容依据代码中的 `round-NN` 标记与改动反推整理；**日期为按文件改动时间推断**，
 > 非逐条精确记录。
 
+## round-273（2026-12-24）— 交互×竞品审查第二阶段批 4：语言跟随系统与控件重译
+
+按产品裁定落 `docs/ui_interaction_competitor_audit_2026-12-23.md` §十第 4 项与 §十一批 4（F-008 / F-032）。
+
+- **默认语言跟随系统 UI 区域**（`main.py`、`src/i18n.py`）：新增 `system_language()`（读 `QLocale.system().uiLanguages()`）与 `apply_qt_translation(app, lang)`；启动时优先尊重磁盘已保存的手动语言，首次启动/无配置时按系统区域推导 zh-CN 或 en-US，移除写死 `QLocale("zh_CN")`。
+- **Qt 标准控件翻译动态切换**（`src/i18n.py`、`src/settings_dialog.py`）：切语言时先 `removeTranslator` 旧对象再按目标语言加载/卸载 `qt_zh_CN.qm`，并同步 `QLocale.setDefault`；消除「切英文后标准对话框残留中文翻译」。
+- **文件框跟随系统区域**（`src/win_rounded.py`）：`pick_files` 去掉 `DontUseNativeDialog`，与 `pick_folder` 一致走原生 Windows 文件框，解决中文 Windows 下「打开(&O)」中文、「&Look in: / Files of &type:」英文的半中半英拼盘。
+- **控件级漏译补齐（F-008）**：`MainWindow.retranslate_ui` 补状态栏「任务」按钮、顶栏「浅色/深色」按钮与百宝箱整页文本（`_tb_texts` 登记表）；`StorePage` 保存并重译头部「版本库」「任务」按钮；`InstancesPage` 补「回收站」按钮重译。
+- 验证：`tests/test_round273_language.py` 26 PASS（含系统语言判定、zh/en translator 装卸、真实设置页切语言、真实 StorePage/InstancesPage 按钮英文化）；i18n 2237/2237 对齐；compileall 全过。
+
 ## round-271 / 272（2026-12-24）— 交互×竞品审查第二阶段批 2 + 批 1
 
 按 `docs/ui_interaction_competitor_audit_2026-12-23.md` §十一推进，先修 P0 真崩溃与假绿，再修设置锁死与关窗覆盖。

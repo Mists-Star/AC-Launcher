@@ -4604,6 +4604,12 @@ class MainWindow(QMainWindow):
         _inst_row.addWidget(self._toolbox_inst_combo, 1)
         _cl.addLayout(_inst_row)
         self._refresh_toolbox_instances()
+        # round-273 F-008：登记所有文本控件，切语言时统一重译（百宝箱此前
+        # 整页留在旧语言）。
+        self._tb_texts = [
+            (_t, "pcl2.toolbox_title"), (_s, "pcl2.toolbox_help"),
+            (_inst_lbl, "toolbox.instance"),
+        ]
         for ikey, kind, name_key, desc_key in [
             # round-232：存档地图 / 投影 / 材料清单原本只在实例右键菜单里，
             # 藏得太深。三件套对当前实例生效，入口与说明放在一起自解释。
@@ -4634,6 +4640,8 @@ class MainWindow(QMainWindow):
             _d.setWordWrap(True)
             _row.addWidget(_d, 1)
             _cl.addLayout(_row)
+            self._tb_texts.append((_b, name_key))
+            self._tb_texts.append((_d, desc_key))
         # round-236：卡片设了 maximumWidth=520 却没水平居中，1200+ 宽窗口下
         # 孤零零贴左边、右侧一大片空。用 AlignHCenter 让它水平居中（上下已有
         # addStretch 负责垂直居中）。
@@ -5414,6 +5422,20 @@ class MainWindow(QMainWindow):
 
         # 3. Status bar
         self.statusBar().showMessage(t("status.ready"))
+        # round-273 F-008：状态栏任务按钮、顶栏主题按钮与百宝箱此前只在
+        # 构造时取一次 t()，切语言后留在旧语言；这里统一重译。
+        if hasattr(self, "_tasks_btn") and self._tasks_btn is not None:
+            self._tasks_btn.setText(t("tasks.open"))
+            self._tasks_btn.setToolTip(t("tasks.title"))
+        if hasattr(self, "_refresh_theme_toggle"):
+            self._refresh_theme_toggle()
+        try:
+            from shiboken6 import isValid
+            for _w, _key in getattr(self, "_tb_texts", []):
+                if isValid(_w):
+                    _w.setText(t(_key))
+        except Exception:  # noqa: BLE001 - 百宝箱未构建或控件已销毁
+            pass
 
         # 4. Home page
         self.home.retranslate_ui()

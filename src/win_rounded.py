@@ -278,10 +278,11 @@ def ask(parent, title: str, text: str, buttons: tuple[str, ...],
 
 def pick_files(parent, title: str, start_dir: str = "", filt: str = "",
                multi: bool = False, dir_only: bool = False):
-    """Themed file / directory picker.
+    """File / directory picker that follows the Windows system UI language.
 
-    Forces the non-native Qt file dialog (so our dark QSS applies) and paints
-    the 1px native window border dark via DWM.
+    round-273 F-032：强制非原生 Qt 框时，Windows 上出现「打开(&O)」中文、
+    「&Look in: / Files of &type:」英文的半中半英拼盘；改用原生 Windows 框，
+    与 pick_folder 一致，完全跟随系统区域设置。
 
     Returns:
         str            — when single file ("" if cancelled)
@@ -289,7 +290,6 @@ def pick_files(parent, title: str, start_dir: str = "", filt: str = "",
         str           — when dir_only ("" if cancelled)
     """
     dlg = QFileDialog(parent, title, start_dir, filt)
-    dlg.setOption(QFileDialog.DontUseNativeDialog)
     if dir_only:
         dlg.setFileMode(QFileDialog.Directory)
         dlg.setOption(QFileDialog.ShowDirsOnly)
